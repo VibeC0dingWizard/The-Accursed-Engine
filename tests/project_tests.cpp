@@ -299,5 +299,22 @@ int main() {
         CHECK(engine.project().currentScene() == "a");
     });
 
+
+    test("a saved file is noticed even when its time stays the same", [] {
+        TestGame game;
+        game.write("game.txt", "start = a\n").write("scenes/a.txt", "environment = 2D\n[object x]\n");
+        Running engine(game.folder);
+        engine.run(1);
+        CHECK(engine.project().find("x") != nullptr);
+        const auto file = game.folder / "scenes/a.txt";
+        const auto when = fs::last_write_time(file);
+        // The same size and the same time, but another name.
+        std::ofstream(file, std::ios::binary) << "environment = 2D\n[object y]\n";
+        fs::last_write_time(file, when);
+        CHECK(fs::last_write_time(file) == when && fs::file_size(file) == std::string("environment = 2D\n[object x]\n").size());
+        engine.run(1.5);
+        CHECK(engine.project().find("y") != nullptr && engine.project().find("x") == nullptr);
+    });
+
     return failures == 0 ? 0 : 1;
 }

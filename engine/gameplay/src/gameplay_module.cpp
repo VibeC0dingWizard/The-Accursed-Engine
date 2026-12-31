@@ -121,9 +121,26 @@ public:
         const RecipeKind& kind = named(kinds_.recipes, recipe, "recipe");
         return std::all_of(kind.needs.begin(), kind.needs.end(), [&](const Amount& need) { return count(need.item) >= need.count; });
     }
+    // Whether every result still fits after the ingredients are taken. Otherwise crafting would use them up and lose the result.
+    [[nodiscard]] bool resultsFit(const RecipeKind& kind) const {
+        std::map<std::string, int> after = counts_;
+        const auto countIn = [&](const std::string& item) {
+            const auto found = after.find(item);
+            return found == after.end() ? 0 : found->second;
+        };
+        for (const auto& need : kind.needs) after[need.item] -= need.count;
+        for (const auto& made : kind.makes) {
+            const int before = countIn(made.item), now = before + made.count;
+            const int kept = std::min(now, std::max(itemKind(made.item).most, before));
+            if (kept < now) return false;
+            after[made.item] = kept;
+        }
+        return true;
+    }
     bool craft(const std::string& recipe) override {
         if (!canCraft(recipe)) return false;
         const RecipeKind kind = named(kinds_.recipes, recipe, "recipe");
+        if (!resultsFit(kind)) return false;
         for (const auto& need : kind.needs) (void)give(need.item, -need.count);
         for (const auto& made : kind.makes) (void)give(made.item, made.count);
         return true;

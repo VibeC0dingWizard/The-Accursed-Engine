@@ -1,6 +1,7 @@
 // Made by AI
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -16,7 +17,15 @@
 namespace accursed {
 
 // When each of the game's files was last saved, to notice changes.
-using SaveTimes = std::map<std::filesystem::path, std::filesystem::file_time_type>;
+// When a file was last written, and what is in it. The time alone can stay the same
+// when a file is written twice quickly, so the size and a hash of the contents are kept too.
+struct FileStamp {
+    std::filesystem::file_time_type time{};
+    std::uintmax_t size = 0;
+    std::uint64_t hash = 0;
+    bool operator==(const FileStamp&) const = default;
+};
+using SaveTimes = std::map<std::filesystem::path, FileStamp>;
 
 // The "assets" contract: finds and reads the models, pictures and sounds of a game.
 // A game can have more than one folder: its own, and then one for each content pack or mod. When

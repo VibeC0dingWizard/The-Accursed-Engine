@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <fstream>
 #include <set>
 #include <utility>
 
@@ -103,7 +104,22 @@ public:
         const auto note = [&](const fs::path& file) {
             std::error_code gone;
             const auto time = fs::last_write_time(file, gone);
-            if (!gone) times[file] = time;
+            if (gone) return;
+            FileStamp stamp;
+            stamp.time = time;
+            stamp.size = fs::file_size(file, gone);
+            if (gone) stamp.size = 0;
+            std::uint64_t hash = 14695981039346656037ull;
+            std::ifstream in(file, std::ios::binary);
+            char buffer[4096];
+            while (in.read(buffer, sizeof buffer) || in.gcount() > 0) {
+                for (std::streamsize i = 0; i < in.gcount(); ++i) {
+                    hash ^= static_cast<unsigned char>(buffer[i]);
+                    hash *= 1099511628211ull;
+                }
+            }
+            stamp.hash = hash;
+            times[file] = stamp;
         };
         for (const auto& folder : folders_) {
             note(folder / "game.txt");
