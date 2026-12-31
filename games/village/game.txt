@@ -213,6 +213,11 @@ color = #D8D0C0
 
 [network]
 players = 4
+reach = network
+guests may go = yes
+guests may build = yes
+guests may make = yes
+guests may change = yes
 
 # ---- Blocks ----
 

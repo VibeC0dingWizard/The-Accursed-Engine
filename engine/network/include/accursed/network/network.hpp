@@ -4,8 +4,11 @@
 // Playing together. One computer is the host. It moves the NPCs and decides what is so. The others
 // are guests, and each computer moves its own player.
 //
-// Nothing is encrypted, so do not send anything secret. What comes in is only ever data: it can
-// never do commands here.
+// The host listens only on this computer unless [network] says 'reach = network'. Guests may move,
+// chat and change their own name. Changing the shared world needs a yes in [network]. An optional
+// password keeps out those who do not know it. The password is not sent as it is, but nothing is
+// encrypted, so do not send anything secret. What comes in is only ever data: it can never do
+// commands here.
 
 #include <map>
 #include <memory>

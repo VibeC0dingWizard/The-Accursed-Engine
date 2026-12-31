@@ -178,7 +178,7 @@ Write a class based on `Module` that provides the same contract, such as `"rende
 - Only Xbox controllers and ones that work like them can be used. The game does not pause while the settings are open.
 - Only `.wav` files can be played, and walls do not make sounds quieter. There are no effects for sounds, such as an echo.
 - Feet and hands do not reach for stairs or handles.
-- When playing together, each computer moves its own player and is believed about that, so somebody with a changed program can cheat. Nothing is encrypted, and there is no voice.
+- When playing together, each computer moves its own player and is believed about that, so somebody with a changed program can cheat about where they stand. The host still decides scene changes, blocks, objects and shared values, unless `[network]` lets guests do those. Nothing is encrypted, and there is no voice.
 - Values that objects change by themselves, with `each second`, are not the same for everybody who plays together.
 - Levels are loaded as a whole. Only worlds of blocks load a piece at a time.
 - There is no input for touch screens.

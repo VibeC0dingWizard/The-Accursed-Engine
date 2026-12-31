@@ -294,19 +294,29 @@ save new scenes = yes
 
 ## Playing together
 
-`play together` is a command that opens a menu, to let others join or to find a game on the same network. `host`, `join 192.168.1.20`, `leave game`, `nickname Ann` and `chat hello` are commands too. The first time you host, Windows asks whether the game may use the network.
+`play together` is a command that opens a menu, to let others join or to find a game on the same network. `host`, `join 192.168.1.20`, `leave game`, `nickname Ann` and `chat hello` are commands too. The host can send a guest away with `kick Ann`. The first time you host for others on the network, Windows asks whether the game may use the network.
 
 ```
 [network]
 players = 4
 shared = coins
+reach = network
+password = cave
+guests may go = yes
+guests may build = yes
+guests may make = yes
+guests may change = coins
 ```
 
 One computer is the host, and moves the NPCs. Everybody is always in the same scene. Blocks and objects are the same for everybody, and so are the values under `shared`. Each player has their own of everything else, such as items and quests. Both computers need the same files.
 
+The host decides what guests may change. By default a guest can walk, chat, and choose a name, and cannot move everybody to another scene, change blocks, make or remove objects, or change shared values. `guests may go`, `guests may build` and `guests may make` can be `yes`. `guests may change` can be `yes`, `no`, or the names of values, such as `coins`. A refused message is ignored, the host is told, and the guest is shown what is really so. [Playing together, safely](multiplayer-security.md) has examples of the messages, and a table of the defaults.
+
+`reach` is `this computer` unless you say `network`. Only then can another computer join, and only then does `play together` look for games on the same network. `password` is optional. Guests of the same game files use that password. You can also type `password cave` before hosting or joining, or `join 192.168.1.20 cave`. The password itself is not sent. Without it, anybody who can reach the host and has the same files can join.
+
 Rules run on every computer. Start one with `when = network != guest` when only one of them should do it.
 
-`port` is `47310`, unless you choose another. To play over the internet, the host has to open that port in their router, and gives others their address. Messages are not encrypted, so do not use the chat for secrets.
+`port` is `47310`, unless you choose another. To play over the internet, set `reach = network`, and the host has to open that port in their router, and gives others their address. Messages are not encrypted, so do not use the chat for secrets.
 
 ## Mods
 
