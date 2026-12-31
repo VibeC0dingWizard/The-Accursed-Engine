@@ -73,7 +73,7 @@ These go at the top of a scene file, before any `[object]`.
 | Setting | What it does | If left out |
 | --- | --- | --- |
 | `environment` | `2D`, `2.5D` or `3D` | Must be there |
-| `style` | For 2.5D: `side-view-with-depth` or `angled-view` | `side-view-with-depth` |
+| `style` | For 2.5D: `side-view` or `angled-view` | `side-view` |
 | `background` | The colour behind everything | Dark blue |
 | `cave background` | The same, for a player below the ground of a `[landscape]` | The same as `background` |
 | `daylight` | The color of the natural light, which shines everywhere. A dark color makes it night | White |
@@ -406,7 +406,9 @@ What a player chose themselves wins over this. The actions are `walk left`, `wal
 
 Put `kb_1-` or `kb_2-` before a key of the keyboard to mean only that keyboard. Alt and F10 cannot be used, because Windows opens menus with them.
 
-## Worlds of blocks and tilesA `[landscape]` gives a scene a world that goes on forever, made of blocks in 3D or tiles in 2D. Each block is 1 x 1 x 1 meters, each tile is 1 x 1 meters, and the base player models are 2 meters tall. The sample in [games/block-worlds](../games/block-worlds) has one of each.
+## Worlds of blocks and tiles
+
+A `[landscape]` gives a scene a world that goes on forever, made of blocks in 3D or tiles in 2D. Each block is 1 x 1 x 1 meters, each tile is 1 x 1 meters, and the base player models are 2 meters tall. The sample in [games/block-worlds](../games/block-worlds) has one of each.
 
 ![A 3D world of blocks and a 2D world of tiles](images/block-worlds.png)
 
