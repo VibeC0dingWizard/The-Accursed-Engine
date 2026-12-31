@@ -308,9 +308,12 @@ public:
             if (store == stores_.end()) continue;
             for (const auto& one : split(line, ';')) {
                 const auto parts = split(one, ' ', 4);
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized" // GCC 13 thinks a checked optional is unset
                 const auto x = numberIn(parts.front()), z = parts.size() > 1 ? numberIn(parts[1]) : std::nullopt, wide = parts.size() > 2 ? numberIn(parts[2]) : std::nullopt;
-                if (!x || !z || !wide || parts.size() < 4 || std::abs(*x) > 1e6 || std::abs(*z) > 1e6 || *wide < 1 || *wide > 9) continue;
-                store->second.fields.push_back({static_cast<int>(*x), static_cast<int>(*z), static_cast<int>(*wide), parts[3]});
+                if (!x || !z || !wide || parts.size() < 4 || std::abs(x.value()) > 1e6 || std::abs(z.value()) > 1e6 || wide.value() < 1 || wide.value() > 9) continue;
+                store->second.fields.push_back({static_cast<int>(x.value()), static_cast<int>(z.value()), static_cast<int>(wide.value()), parts[3]});
+#pragma GCC diagnostic pop
             }
         }
     }

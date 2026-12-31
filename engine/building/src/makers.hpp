@@ -301,7 +301,6 @@ inline void makeEntrance(const Maker& kind, Dice dice, Made& made, int x, int z,
     if (kind.sign != air) stand(4, 3, {MadeBlock{kind.sign, looking(up.first, up.second)}});
     // Stones in a ring, some of them broken.
     for (const auto& [along, side] : {std::pair{-3, -7}, {3, -7}, {8, -5}, {8, 6}, {3, 8}, {-3, 8}, {-9, -4}, {-9, 5}}) {
-        const auto [px, pz] = place(along, side);
         std::vector<MadeBlock> blocks(static_cast<std::size_t>(dice.from(0, 4)));
         for (auto& block : blocks) block = dice.oneOf(kind.walls);
         if (std::abs(top(along, side)) <= 6) stand(along, side, blocks);

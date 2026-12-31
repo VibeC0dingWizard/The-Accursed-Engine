@@ -102,11 +102,13 @@ LawKind readLaw(const Section& section) {
         LawKind::Choice choice{.title = trimmed(line.substr(0, colon))};
         for (const auto& one : parts(colon == std::string::npos ? "" : line.substr(colon + 1), ',')) {
             const auto space = one.rfind(' ');
-            const auto value = space == std::string::npos ? std::nullopt : numberIn(trimmed(one.substr(space + 1)));
+            const std::optional<double> parsed = space == std::string::npos ? std::nullopt : numberIn(trimmed(one.substr(space + 1)));
+            const bool value = parsed.has_value();
+            const double amount = parsed.value_or(0.0);
             const std::string what = trimmed(one.substr(0, space));
             const bool rate = what == "newcomers" || what == "weddings" || what == "births";
             if (!value || (what != "coins" && what != "mood" && !rate)) wrong(section, "A choice has a title, and then coins, mood, newcomers, weddings or births, such as: choice 1 = High: coins 3, mood -6");
-            (what == "coins" ? choice.coins : what == "mood" ? choice.mood : choice.rates[what]) = *value;
+            (what == "coins" ? choice.coins : what == "mood" ? choice.mood : choice.rates[what]) = amount;
         }
         made.choices.push_back(std::move(choice));
     }
