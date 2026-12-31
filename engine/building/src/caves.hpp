@@ -295,7 +295,7 @@ private:
                     char* to = &open[static_cast<std::size_t>((i * wide + (s_.flat ? Cube::around : j)) * tall)];
                     column(i, j, x, z, top, [&](const auto& isOpen) {
                         for (int y = low; y <= high; ++y) {
-                            if (isOpen(y)) any = to[y - lowY] = 1;
+                            if (isOpen(y)) any = (to[y - lowY] = 1) != 0;
                         }
                     });
                 }
@@ -391,7 +391,7 @@ private:
                                 const int low = way.floor(along), high = low + way.tall(one.wide, std::abs(side));
                                 const int top = tops[static_cast<std::size_t>(i * wide + j)];
                                 for (int y = std::max({low, lowY, floor_ + 1}); y <= std::min({high, highY, top - 1}); ++y) {
-                                    any = open[static_cast<std::size_t>((i * wide + (s_.flat ? Cube::around : j)) * tall + (y - lowY))] = 1;
+                                    any = (open[static_cast<std::size_t>((i * wide + (s_.flat ? Cube::around : j)) * tall + (y - lowY))] = 1) != 0;
                                 }
                             }
                         }

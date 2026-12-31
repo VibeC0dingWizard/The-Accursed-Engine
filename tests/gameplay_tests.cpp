@@ -45,6 +45,20 @@ int main() {
         CHECK(!playing.say("add 1 health to nobody"));
     });
 
+
+    test("crafting does not use up ingredients when the result does not fit", [] {
+        TestFolder game;
+        game.write("game.txt", "[item wood]\n[item torch]\nmost = 2\n[recipe torch]\nneeds = 1 wood\nmakes = 2 torch\n")
+            .write("scenes/a.txt", flatScene);
+        Playing playing(game.folder);
+        auto& gameplay = playing.kernel.get<Gameplay>();
+        playing.say("give 1 wood; give 2 torch");
+        CHECK(playing.value("wood") == "1" && playing.value("torch") == "2");
+        CHECK(!gameplay.craft("torch") && playing.value("wood") == "1" && playing.value("torch") == "2");
+        playing.say("take 2 torch");
+        CHECK(gameplay.craft("torch") && playing.value("wood") == "0" && playing.value("torch") == "2");
+    });
+
     test("items are given, used, crafted and saved", [] {
         TestFolder game;
         game.write("game.txt", "[value health]\nstart = 1\n[item wood]\nmost = 5\n[item iron]\n[item axe]\ntitle = Great axe\n[item potion]\nwhen used = add 1 health\n[recipe axe]\nneeds = 2 wood, iron\n").write("scenes/a.txt", flatScene);

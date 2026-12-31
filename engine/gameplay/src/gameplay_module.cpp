@@ -198,10 +198,46 @@ public:
         return std::all_of(kind.needs.begin(), kind.needs.end(), [&](const Amount& need) { return countFor(kind, need.item) >= need.count; });
     }
     [[nodiscard]] int countFor(const RecipeKind& kind, const std::string& item) const { return kind.exactly ? count(item) : countOf(item); }
+    // Whether every result still fits after the ingredients are taken. Otherwise crafting would use them up and lose the result.
+    [[nodiscard]] bool resultsFit(const RecipeKind& kind) const {
+        std::map<std::string, int> after = counts_;
+        const auto countIn = [&](const std::string& item) {
+            const auto found = after.find(item);
+            return found == after.end() ? 0 : found->second;
+        };
+        for (const auto& need : kind.needs) {
+            if (kind.exactly) {
+                after[need.item] -= need.count;
+                continue;
+            }
+            std::vector<std::string> all = fitting(need.item);
+            std::stable_sort(all.begin(), all.end(), [&](const std::string& a, const std::string& b) {
+                const double one = itemKind(a).rank, two = itemKind(b).rank;
+                return one != two ? one < two : countIn(a) > countIn(b);
+            });
+            int taken = 0;
+            for (const auto& one : all) {
+                const int n = std::min(need.count - taken, countIn(one));
+                after[one] -= n;
+                taken += n;
+            }
+        }
+        for (const auto& one : kind.makes) {
+            const std::string item = made(one.item);
+            const int before = countIn(item);
+            if (one.count > 0 && !itemKind(item).carried) return false;
+            const int now = before + one.count;
+            const int kept = std::min(now, std::max(itemKind(item).most, before));
+            if (kept < now) return false;
+            after[item] = kept;
+        }
+        return true;
+    }
     bool craft(const std::string& recipe) override {
         if (!canCraft(recipe)) return false;
         const RecipeKind kind = named(kinds_.recipes, recipe, "recipe");
         if (kind.seconds > 0 && work_) return work_->order(recipe, std::nullopt);
+        if (!resultsFit(kind)) return false;
         for (const auto& need : kind.needs) (void)(kind.exactly ? give(need.item, -need.count) : take(need.item, need.count));
         for (const auto& one : kind.makes) (void)give(made(one.item), one.count);
         if (!kind.whenMade.empty()) (void)commands_->run(kind.whenMade, doer());

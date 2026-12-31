@@ -120,6 +120,7 @@ Each module has an `include` folder with its contract, which is what other modul
 | How thick thin walls are | `panelThick` in `engine/blocks/include/accursed/blocks/block_grid.hpp` |
 | How many thin walls a block gives | `panelsOfBlock` in `engine/project/src/project_module.cpp` |
 | How houses get thin walls | `makeThin` in `engine/building/src/makers.hpp` |
+| Houses planned from their stairs, with basements and beds | `makeHouse` in `engine/building/src/makers.hpp`, and `stillOpen` in `rooms.hpp` |
 | How far the player can dig and build | `buildReach` in `engine/project/src/project_module.cpp` |
 | What is in the bar of the engine's window, and what opens first | `Place` and `go` in `engine/editor/app/main.cpp` |
 | What the blank scene looks like | `showBlank` and `blankOrbit` in `engine/editor/src/viewport.cpp` |

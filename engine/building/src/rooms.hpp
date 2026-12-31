@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -64,7 +65,7 @@ struct RoomPiece {
     std::vector<std::pair<char, BlockId>> with;
 };
 struct RoomTheme {
-    enum class Level { any, ground, upstairs, hidden };
+    enum class Level { any, ground, upstairs, hidden, basement };
     std::string name;
     Level level = Level::any;
     std::vector<RoomPiece> furniture, middle; // along the walls, and one in the middle
@@ -82,10 +83,10 @@ public:
         auto& cards = cards_[level];
         if (cards.empty()) {
             for (std::size_t i = 0; i < all_.size(); ++i) {
-                if (all_[i].level == level || (level != RoomTheme::Level::hidden && all_[i].level == RoomTheme::Level::any)) cards.push_back(i);
+                if (all_[i].level == level || (level != RoomTheme::Level::hidden && level != RoomTheme::Level::basement && all_[i].level == RoomTheme::Level::any)) cards.push_back(i);
             }
         }
-        if (cards.empty()) return nullptr;
+        if (cards.empty()) return level == RoomTheme::Level::basement ? next(dice, RoomTheme::Level::any) : nullptr;
         const auto card = cards.begin() + dice.from(0, static_cast<int>(cards.size()) - 1);
         const RoomTheme* theme = &all_[*card];
         cards.erase(card);
@@ -119,8 +120,11 @@ public:
         }
     }
 
-    // Along a wall, with its front to the room and the way to it left free.
-    void stand(const RoomPiece& piece) {
+    // From here on nothing gets where it would cut off a part of 'keep', or the front of what stands there, from the rest.
+    void leaveWays() { guarded_ = true; }
+
+    // Along a wall, with its front to the room and the way to it left free. Says whether there was a place for it.
+    bool stand(const RoomPiece& piece) {
         while (!spots_.empty()) {
             const auto chosen = spots_.begin() + dice_.from(0, static_cast<int>(spots_.size()) - 1);
             const Spot spot = *chosen;
@@ -130,14 +134,17 @@ public:
             if (!free(spot.x, spot.z) || !free(front.first, front.second) || !free(further.first, further.second) || fronts_.contains({spot.x, spot.z})) continue;
             const bool wide = std::any_of(piece.with.begin(), piece.with.end(), [](const auto& one) { return one.first != '^'; });
             if (wide && (keep_.contains(front) || fronts_.contains(front))) continue;
+            if (guarded_ && !stillOpen(wide ? std::set{std::pair{spot.x, spot.z}, front} : std::set{std::pair{spot.x, spot.z}}, wide ? std::set{further} : std::set{front})) continue;
             fronts_.insert({front, further});
             put(spot.x, room_.y, spot.z, piece.block, looking(spot.dx, spot.dz));
             add(piece, spot.x, spot.z, spot.dx, spot.dz);
-            return;
+            return true;
         }
+        return false;
     }
 
-    void fill(const RoomTheme& theme) {
+    // 'has' is what it has of its furniture already, if anything.
+    void fill(const RoomTheme& theme, BlockId has = air) {
         const int wide = room_.toX - room_.fromX + 1, deep = room_.toZ - room_.fromZ + 1;
         if (theme.floor != air) {
             for (int x = room_.fromX; x <= room_.toX; ++x) {
@@ -149,7 +156,7 @@ public:
         if (theme.pillar != air && wide >= 7 && deep >= 7) {
             for (const int x : {room_.fromX + 1, room_.toX - 1}) {
                 for (const int z : {room_.fromZ + 1, room_.toZ - 1}) {
-                    if (!free(x, z) || keep_.contains({x, z})) continue;
+                    if (!free(x, z) || keep_.contains({x, z}) || (guarded_ && !stillOpen({{x, z}}, {}))) continue;
                     for (int y = room_.y; y < room_.y + room_.tall && isAir(x, y, z); ++y) put(x, y, z, theme.pillar);
                 }
             }
@@ -158,7 +165,12 @@ public:
         if (!theme.middle.empty()) center(theme);
         const int many = theme.pieces > 0 ? theme.pieces : std::max(wide * deep / 6, 2);
         std::vector<RoomPiece> cards; // each comes once before one comes twice
-        for (int i = 0; i < many && !theme.furniture.empty(); ++i) {
+        if (has != air) {
+            cards = theme.furniture;
+            const auto found = std::find_if(cards.begin(), cards.end(), [&](const RoomPiece& piece) { return piece.block == has; });
+            if (found != cards.end()) cards.erase(found);
+        }
+        for (int i = has != air ? 1 : 0; i < many && !theme.furniture.empty(); ++i) {
             if (cards.empty()) cards = theme.furniture;
             const auto card = cards.begin() + dice_.from(0, static_cast<int>(cards.size()) - 1);
             const RoomPiece piece = *card;
@@ -170,7 +182,7 @@ public:
             for (int z = room_.fromZ; z <= room_.toZ; ++z) {
                 const int top = room_.y + room_.tall - 1;
                 if (!theme.ceiling.empty() && dice_.roll() < theme.ceilingChance && isAir(x, top, z) && !isAir(x, top + 1, z)) put(x, top, z, dice_.oneOf(theme.ceiling), looking(0, -1));
-                if (!theme.scattered.empty() && dice_.roll() < theme.scatteredChance && free(x, z) && !keep_.contains({x, z})) {
+                if (!theme.scattered.empty() && dice_.roll() < theme.scatteredChance && free(x, z) && !keep_.contains({x, z}) && (!guarded_ || stillOpen({{x, z}}, {}))) {
                     const auto [dx, dz] = ways[static_cast<std::size_t>(dice_.from(0, 3))];
                     put(x, room_.y, z, dice_.oneOf(theme.scattered), looking(dx, dz));
                 }
@@ -190,6 +202,27 @@ private:
     }
     [[nodiscard]] bool isAir(int x, int y, int z) const { return at(x, y, z) == air; } // and not the ground around it
     [[nodiscard]] bool free(int x, int z) const { return room_.has(x, z) && isAir(x, room_.y, z) && isAir(x, room_.y + 1, z) && !isAir(x, room_.y - 1, z); }
+    // Whether one can still walk between all that has to stay free, with these places taken.
+    [[nodiscard]] bool stillOpen(const std::set<std::pair<int, int>>& taken, const std::set<std::pair<int, int>>& also) const {
+        const auto open = [&](const std::pair<int, int>& at) {
+            const auto [x, z] = at;
+            return !taken.contains(at) && (room_.has(x, z) || keep_.contains(at)) && isAir(x, room_.y, z) && isAir(x, room_.y + 1, z) && !isAir(x, room_.y - 1, z);
+        };
+        std::set<std::pair<int, int>> wanted;
+        for (const auto* some : {&keep_, &fronts_, &also}) std::copy_if(some->begin(), some->end(), std::inserter(wanted, wanted.end()), open);
+        if (wanted.empty()) return true;
+        std::set<std::pair<int, int>> reached{*wanted.begin()};
+        std::vector<std::pair<int, int>> next{*wanted.begin()};
+        while (!next.empty()) {
+            const auto [x, z] = next.back();
+            next.pop_back();
+            for (const auto& [dx, dz] : ways) {
+                const std::pair there{x + dx, z + dz};
+                if (open(there) && reached.insert(there).second) next.push_back(there);
+            }
+        }
+        return std::includes(reached.begin(), reached.end(), wanted.begin(), wanted.end());
+    }
     void put(int x, int y, int z, BlockId block, BlockTurn turn = {}) { made_[{x, z}][y] = {block, turn}; }
 
     void add(const RoomPiece& piece, int x, int z, int dx, int dz) {
@@ -205,6 +238,7 @@ private:
                 if (!free(x + dx, z + dz) || keep_.contains({x + dx, z + dz})) return;
             }
         }
+        if (guarded_ && !stillOpen({{x, z}, {x + 1, z}, {x - 1, z}, {x, z + 1}, {x, z - 1}}, {})) return;
         const RoomPiece piece = dice_.oneOf(theme.middle);
         put(x, room_.y, z, piece.block, looking(0, -1));
         add(piece, x, z, 0, -1);
@@ -257,6 +291,7 @@ private:
     Room room_;
     const std::set<std::pair<int, int>>& keep_;
     BlockId window_;
+    bool guarded_ = false;
     std::vector<Spot> spots_;
     std::set<std::pair<int, int>> fronts_; // of what stands there already
 };

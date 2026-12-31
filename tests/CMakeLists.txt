@@ -270,3 +270,7 @@ add_test(NAME styles_tests COMMAND styles_tests)
 add_executable(walls_tests walls_tests.cpp)
 target_link_libraries(walls_tests PRIVATE accursed_game)
 add_test(NAME walls_tests COMMAND walls_tests)
+
+add_executable(houses_tests houses_tests.cpp)
+target_link_libraries(houses_tests PRIVATE accursed_game)
+add_test(NAME houses_tests COMMAND houses_tests)

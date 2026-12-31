@@ -3031,12 +3031,27 @@ chance = 0.6
 | `roof stairs`, `ridge` | For a building: a steep roof made of these stairs, with this block along the top | A roof of `roof` |
 | `corners`, `foundation` | For a building: the blocks at its corners, and those below its floor | Its wall |
 | `thin walls since version` | For a building: its walls are two [thin walls](#thin-walls) with room between them, in the parts of a world that have at least this `version` of the `[landscape]` | Whole blocks |
+| `planned since version` | For a building, in the parts of a world that have at least this `version` of the `[landscape]`: it is [planned from its stairs](#planned-houses) | Older houses, where stairs only fit in wide ones |
+| `basement from` | Of a planned building: how many blocks long its longest side is at least when it has a basement | No basements |
+| `bed` | Of a planned building: at least one of these is in it, such as `bed head > bed foot` | None |
 | `inside`, `beams` | Of such walls: what one sees in the rooms, and a row outside at each floor that stands out from the wall, as the corners do then | The wall, and none |
 | `door`, `secret door` | For a building: two of this block above each other. The secret one closes a hidden room, with one of its `treasure` | An opening, and no hidden rooms |
 | `hidden rooms` | The chance that a wide enough building has one | `0.3` with a `secret door` |
 | `entrance` | `yes` puts a gate of stone where the stairs of a dungeon come out, with `pillar`, `lamp`, `roof stairs`, and a `sign` next to it | `no` |
 | `rooms` | At most, for a dungeon | `10` |
 | `depth` | From the surface to the floor of the highest rooms, for a dungeon | `16` |
+
+#### Planned houses
+
+With `planned since version`, a `[building]` keeps to these rules:
+
+- Its stairs go along the wall across from the door, one flight above the other. There is a free place before the first step and after the last one, three free blocks above each step, and a free way next to them. In a large house they are in a hall of their own.
+- Each room is at least 3 blocks wide both ways, and so is a hidden one.
+- One can always walk from the door to every room and to what stands along the walls. Furniture that would block the way is left out.
+- With `bed`, there is one in each room with a `[room]` that has it in its `furniture`, or somewhere else if there is no such room.
+- With `basement from = 11`, houses of 11 blocks or more have a basement of their `foundation`, with stairs down to it. What is in it is a `[room]` with `level = basement`.
+
+A planned building with more than one floor or a basement needs a `biggest` of 9 or more, and is at least 9 blocks wide. With `floors = 1` and no basement, it has no stairs.
 
 **Of what there is around it.** With `local = rock, wood`, a `[building]` or `[village]` changes its blocks that are a [style](#styles-bricks-of-any-rock) of a substance in these groups into the same style of what is found there: the rock below it, and the wood of the trees of that biome. Where nothing grows, walls and floors that would be of wood are of rock. `local since version = 4` leaves the parts of saved worlds as they are where players were before the `[landscape]` had that `version`.
 
@@ -3059,7 +3074,7 @@ themes = study, kitchen, bedroom
 
 | `[room]` | What it does | If left out |
 |---|---|---|
-| `level` | `ground`, `upstairs` or `hidden`, for buildings. `any` is all but hidden | `any` |
+| `level` | `ground`, `upstairs`, `basement` or `hidden`, for buildings. `any` is all but the last two | `any` |
 | `furniture`, `pieces` | Along the walls, with its front to the room. How many there are | None, what suits the size |
 | `middle`, `around` | One of these in the middle, with one of those on each side of it | None |
 | `on walls`, `on walls chance` | Hangs on the walls | None, `0.14` |

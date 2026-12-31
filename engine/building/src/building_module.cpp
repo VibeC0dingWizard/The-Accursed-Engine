@@ -146,7 +146,7 @@ struct MakerData {
     std::string scene;
     Maker maker; // without its blocks
     std::vector<std::string> walls, treasure, furniture, themes, houses, middle, beside, laterMiddle;
-    std::string floor, roof, lamp, window, stairs, roofStairs, ridge, corner, foundation, door, secretDoor, torch, sign, pillar, road, inside, beams;
+    std::string floor, roof, lamp, window, stairs, roofStairs, ridge, corner, foundation, door, secretDoor, torch, sign, pillar, road, inside, beams, bed;
     std::vector<std::string> called, after; // together the name of each one
     std::string file;
     int line = 0;
@@ -665,7 +665,8 @@ private:
         Maker maker = has(one.maker->localSince) ? local(*one.maker, x, z) : *one.maker;
         if (!maker.laterMiddle.empty() && has(maker.laterSince)) maker.middle = maker.laterMiddle;
         maker.thin = has(maker.thinSince);
-        for (auto& house : maker.houses) house.thin = has(house.thinSince);
+        maker.planned = has(maker.plannedSince);
+        for (auto& house : maker.houses) house.thin = has(house.thinSince), house.planned = has(house.plannedSince);
         auto now = std::make_shared<const Made>(maker.kind == Maker::Kind::dungeon ? makeDungeon(maker, dice, x, z, low, height) : maker.kind == Maker::Kind::village ? makeVillage(maker, dice, x, z, low, height) : makeBuilding(maker, dice, x, z, low, height));
         if (made_.size() > mostMade) made_.clear(); // those in use stay until nobody needs them
         made_[{what, x, z}] = now;
@@ -1169,6 +1170,7 @@ public:
         Maker maker = makerOf(makers_.at(name), block);
         if (const Built* built = builtAt(scene, at.x); built && built->grown()) maker = built->grown()->local(maker, at.x, at.z);
         maker.thin = maker.thinSince > 0;
+        maker.planned = maker.plannedSince > 0;
         const Made made = makeBuilding(maker, Dice(1, 700001, at.x, at.z), at.x, at.z, std::numeric_limits<int>::min() / 2, height, std::clamp(way, 0, 3));
         for (const auto& [column, pieces] : made) {
             for (const auto& [y, one] : pieces) all.push_back({{column.first, y, column.second}, one.block, one.turn, one.panels});
@@ -1717,6 +1719,11 @@ private:
             made.inside = fields.text("inside", "");
             made.beams = fields.text("beams", "");
             maker.thinSince = whole("thin walls since version", 0, 0, 1000000);
+            maker.plannedSince = whole("planned since version", 0, 0, 1000000);
+            maker.basementFrom = whole("basement from", 0, 0, 31);
+            made.bed = fields.text("bed", "");
+            if (maker.plannedSince == 0 && (maker.basementFrom > 0 || !made.bed.empty())) wrong("'basement from' and 'bed' need 'planned since version', such as: planned since version = 1");
+            if (maker.plannedSince > 0 && (maker.floors > 1 || maker.basementFrom > 0) && maker.most < 9) wrong("With stairs, 'biggest' should be 9 or more, so that there is room for them");
             made.furniture = namesIn(fields.text("furniture", ""));
             if (!made.furniture.empty() && !made.themes.empty()) wrong("With 'themes', the furniture belongs in each [room]");
             made.corner = fields.text("corners", "");
@@ -1742,7 +1749,8 @@ private:
         if (level == "ground") theme.level = RoomTheme::Level::ground;
         else if (level == "upstairs") theme.level = RoomTheme::Level::upstairs;
         else if (level == "hidden") theme.level = RoomTheme::Level::hidden;
-        else if (level != "any") wrong("'level' should be any, ground, upstairs or hidden");
+        else if (level == "basement") theme.level = RoomTheme::Level::basement;
+        else if (level != "any") wrong("'level' should be any, ground, upstairs, basement or hidden");
         made.furniture = namesIn(fields.text("furniture", ""));
         made.middle = namesIn(fields.text("middle", ""));
         made.around = namesIn(fields.text("around", ""));
@@ -2051,7 +2059,7 @@ private:
     }
 
     // A piece for a room, such as 'desk < chair' or 'table ^ candle'. See RoomPiece.
-    template <typename Block> static RoomPiece pieceOf(const std::string& text, const RoomData& from, const Block& block) {
+    template <typename From, typename Block> static RoomPiece pieceOf(const std::string& text, const From& from, const Block& block) {
         RoomPiece made;
         char how = 0;
         for (std::size_t at = 0; at <= text.size();) {
@@ -2078,6 +2086,7 @@ private:
         };
         made.walls = all(from.walls, one);
         made.treasure = all(from.treasure, one);
+        if (!from.bed.empty()) made.bed = pieceOf(from.bed, from, block);
         for (const auto& [to, name] : {std::pair{&made.floor, &from.floor}, {&made.roof, &from.roof}, {&made.lamp, &from.lamp}, {&made.window, &from.window}, {&made.stairs, &from.stairs}, {&made.roofStairs, &from.roofStairs},
                                        {&made.ridge, &from.ridge}, {&made.corner, &from.corner}, {&made.foundation, &from.foundation}, {&made.door, &from.door}, {&made.secretDoor, &from.secretDoor}, {&made.torch, &from.torch},
                                        {&made.sign, &from.sign}, {&made.inside, &from.inside}, {&made.beams, &from.beams}, {&made.pillar, &from.pillar}, {&made.road, &from.road}}) {
