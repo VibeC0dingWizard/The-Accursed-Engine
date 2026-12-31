@@ -224,7 +224,7 @@ void main() {
         result = vec4(own * light * mix(1, mix(0.7, around, shine), metal) + mirrored * shine * mix(vec3(1), own * 2, metal), solid);
         return;
     }
-    result = vec4(own * light + mirrored * shine, 1);
+    result = vec4(own * light + mirrored * shine, solid);
 }
 )";
 
