@@ -317,5 +317,21 @@ int main() {
         CHECK(engine.project().currentScene() == "a");
     });
 
+
+    test("a saved file is noticed even when its time stays the same", [] {
+        TestGame game;
+        game.write("game.txt", "start = a\n").write("scenes/a.txt", "environment = 2D\n[object x]\n");
+        Running engine(game.folder);
+        engine.run(1);
+        CHECK(engine.project().find("x") != nullptr);
+        const auto file = game.folder / "scenes/a.txt";
+        // The same size, written again just now. A coarse clock can keep the same time.
+        std::ofstream(file, std::ios::binary) << "environment = 2D\n[object y]\n";
+        fs::last_write_time(file, fs::file_time_type::clock::now());
+        CHECK(fs::file_size(file) == std::string("environment = 2D\n[object x]\n").size());
+        engine.run(1.5);
+        CHECK(engine.project().find("y") != nullptr && engine.project().find("x") == nullptr);
+    });
+
     return failures == 0 ? 0 : 1;
 }

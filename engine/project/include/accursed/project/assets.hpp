@@ -1,6 +1,7 @@
 // Made by AI
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -15,8 +16,16 @@
 
 namespace accursed {
 
+// When a file was last written, and what is in it. The time alone can stay the same
+// when a file is written twice quickly, so the size and a hash of the contents are kept too.
+struct FileStamp {
+    std::filesystem::file_time_type time{};
+    std::uintmax_t size = 0;
+    std::uint64_t hash = 0;
+    bool operator==(const FileStamp&) const = default;
+};
 // When each of the game's files was last saved, to notice changes.
-using SaveTimes = std::map<std::filesystem::path, std::filesystem::file_time_type>;
+using SaveTimes = std::map<std::filesystem::path, FileStamp>;
 
 // The "assets" contract: finds and reads the models, pictures and sounds of a game.
 // A game can have more than one folder: its own, and then one for each content pack or mod. When
@@ -39,7 +48,8 @@ public:
     [[nodiscard]] virtual std::optional<std::filesystem::path> find(const std::string& name) const = 0;
     // Every file right inside of a folder with one of these endings, in alphabetical order.
     [[nodiscard]] virtual std::vector<std::string> list(const std::string& folder, const std::vector<std::string>& endings) const = 0;
-    [[nodiscard]] virtual SaveTimes times() const = 0;
+    // before is the last look, so a file that has not changed lately can keep its old hash.
+    [[nodiscard]] virtual SaveTimes times(const SaveTimes& before = {}) const = 0;
 
     // Each is read once, and again after its file was saved. They throw a ProjectError.
     [[nodiscard]] virtual std::shared_ptr<const Model> model(const std::string& name) = 0;     // such as "player/hero", from the folder models

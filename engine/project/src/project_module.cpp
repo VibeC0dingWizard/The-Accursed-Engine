@@ -201,12 +201,12 @@ public:
     void update(double seconds) override {
         sinceCheck_ += seconds;
         if (sinceCheck_ >= secondsBetweenChecks - checkTakes && !looking_.valid()) {
-            looking_ = std::async(std::launch::async, [folders = assets_->folders()] { return openAssets(folders)->times(); });
+            looking_ = std::async(std::launch::async, [folders = assets_->folders(), before = saved_] { return openAssets(folders)->times(before); });
         }
         const bool seen = looking_.valid() && (saved_.size() < manyFiles || looking_.wait_for(std::chrono::seconds(0)) == std::future_status::ready);
         if (reload_ || (sinceCheck_ >= secondsBetweenChecks && seen)) {
             sinceCheck_ = 0;
-            const SaveTimes now = reload_ ? assets_->times() : looking_.get();
+            const SaveTimes now = reload_ ? assets_->times(saved_) : looking_.get();
             looking_ = {};
             reloadIfSaved(now);
         }
