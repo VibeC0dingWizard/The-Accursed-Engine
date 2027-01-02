@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 
+#include "accursed/project/assets.hpp"
 #include "accursed/blocks/blocks.hpp"
 #include "accursed/ai/ai.hpp"
 #include "accursed/commands/commands.hpp"
@@ -331,6 +332,19 @@ int main() {
         CHECK(fs::file_size(file) == std::string("environment = 2D\n[object x]\n").size());
         engine.run(1.5);
         CHECK(engine.project().find("y") != nullptr && engine.project().find("x") == nullptr);
+    });
+
+
+    test("the first look hashes only a file written lately", [] {
+        TestGame game;
+        game.write("game.txt", "start = a\n").write("scenes/old.txt", "environment = 2D\n").write("scenes/new.txt", "environment = 2D\n");
+        const auto ago = fs::file_time_type::clock::now() - std::chrono::seconds(10);
+        fs::last_write_time(game.folder / "game.txt", ago);
+        fs::last_write_time(game.folder / "scenes/old.txt", ago);
+        fs::last_write_time(game.folder / "scenes/new.txt", fs::file_time_type::clock::now());
+        const SaveTimes first = openAssets({game.folder})->times();
+        CHECK(first.at(game.folder / "scenes/old.txt").hash == 0 && first.at(game.folder / "game.txt").hash == 0);
+        CHECK(first.at(game.folder / "scenes/new.txt").hash != 0);
     });
 
     return failures == 0 ? 0 : 1;

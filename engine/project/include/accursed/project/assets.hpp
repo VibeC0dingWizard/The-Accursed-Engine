@@ -49,6 +49,7 @@ public:
     // Every file right inside of a folder with one of these endings, in alphabetical order.
     [[nodiscard]] virtual std::vector<std::string> list(const std::string& folder, const std::vector<std::string>& endings) const = 0;
     // before is the last look, so a file that has not changed lately can keep its old hash.
+    // A first look hashes only a file written lately. An older file keeps hash 0 until it changes.
     [[nodiscard]] virtual SaveTimes times(const SaveTimes& before = {}) const = 0;
 
     // Each is read once, and again after its file was saved. They throw a ProjectError.

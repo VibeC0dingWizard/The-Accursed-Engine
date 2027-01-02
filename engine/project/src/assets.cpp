@@ -128,11 +128,12 @@ public:
             stamp.size = fs::file_size(file, gone);
             if (gone) stamp.size = 0;
             const auto earlier = before.find(file);
-            // Time and size first. Hash only a file written in the last few seconds, or one not seen before.
-            if (earlier != before.end() && earlier->second.time == time && earlier->second.size == stamp.size && time + lately < written) {
-                stamp.hash = earlier->second.hash;
-            } else {
+            // Hash only a file written in the last few seconds. An older file keeps the hash from
+            // the last look, or 0 if this is the first look. A change then shows up as a new time.
+            if (time + lately >= written) {
                 stamp.hash = hashOf(file);
+            } else if (earlier != before.end() && earlier->second.time == time && earlier->second.size == stamp.size) {
+                stamp.hash = earlier->second.hash;
             }
             times[file] = stamp;
         };
