@@ -45,6 +45,20 @@ int main() {
         CHECK(!playing.say("add 1 health to nobody"));
     });
 
+
+    test("crafting does not use up ingredients when the result does not fit", [] {
+        TestFolder game;
+        game.write("game.txt", "[item wood]\n[item torch]\nmost = 2\n[recipe torch]\nneeds = 1 wood\nmakes = 2 torch\n")
+            .write("scenes/a.txt", flatScene);
+        Playing playing(game.folder);
+        auto& gameplay = playing.kernel.get<Gameplay>();
+        playing.say("give 1 wood; give 2 torch");
+        CHECK(playing.value("wood") == "1" && playing.value("torch") == "2");
+        CHECK(!gameplay.craft("torch") && playing.value("wood") == "1" && playing.value("torch") == "2");
+        playing.say("take 2 torch");
+        CHECK(gameplay.craft("torch") && playing.value("wood") == "0" && playing.value("torch") == "2");
+    });
+
     test("items are given, used, crafted and saved", [] {
         TestFolder game;
         game.write("game.txt", "[value health]\nstart = 1\n[item wood]\nmost = 5\n[item iron]\n[item axe]\ntitle = Great axe\n[item potion]\nwhen used = add 1 health\n[recipe axe]\nneeds = 2 wood, iron\n").write("scenes/a.txt", flatScene);
@@ -193,6 +207,40 @@ int main() {
         CHECK(playing.at("wolf").x < 4);
     });
 
+    test("resistance that comes from several values has one limit", [] {
+        TestFolder game;
+        game.write("game.txt", "[value health]\nstart = 100\n[value magic]\n[value fire]\n[value blow]\nleast = 0\n[value shelter]\nmost = 95\n"
+            "[ability burn]\ndo = set blow to 40; set shelter to 0; add magic+fire shelter; add -1-blow+blow*shelter/100 health\n")
+            .write("scenes/a.txt", flatScene);
+        Playing playing(game.folder);
+        playing.say("use ability burn");
+        CHECK(playing.value("health") == "59");
+        playing.say("add 100 magic; add 100 fire; use ability burn"); // 200%, which must not heal
+        CHECK(playing.value("shelter") == "95" && playing.value("health") == "56");
+        playing.say("add -250 fire; use ability burn"); // less than none hurts more
+        CHECK(playing.value("shelter") == "-50" && playing.value("health") == "-5");
+    });
+
+    test("dice are for chances that a value says, set can copy a value, and throw pushes away", [] {
+        TestFolder game;
+        game.write("game.txt", "[value luck]\nstart = 100\n[value none]\n[value some]\nstart = 25\n[value hits]\n[value life]\nstart = 7\n[value seen]\n")
+            .write("scenes/a.txt", flatScene + "[object wolf]\nposition = 3, 0.5\nsize = 1, 1\nbody = moving\nvalues = 30 life\n");
+        Playing playing(game.folder);
+        CHECK(playing.say("if dice <= luck: add 1 hits") && playing.value("hits") == "1");
+        CHECK(playing.say("if dice <= none: add 1 hits") && playing.value("hits") == "1");
+        CHECK(playing.say("set hits to 0"));
+        for (int i = 0; i < 1000; ++i) (void)playing.say("if dice <= some: add 1 hits");
+        const double hits = std::stod(playing.value("hits"));
+        CHECK(hits > 170 && hits < 330);
+        CHECK(playing.say("set seen to life of wolf") && playing.value("seen") == "30");
+        CHECK(playing.say("set seen to life") && playing.value("seen") == "7");
+        CHECK(!playing.say("set seen to nonsense") && playing.value("seen") == "7");
+        const double before = playing.at("wolf").x - playing.at("hero").x;
+        CHECK(playing.say("set seen to 8; throw wolf seen"));
+        playing.run(0.4);
+        CHECK(playing.at("wolf").x - playing.at("hero").x > before + 0.5);
+        CHECK(playing.say("throw wolf 0") && !playing.say("throw wolf"));
+    });
     test("mistakes say where they are", [] {
         TestFolder game;
         game.write("scenes/a.txt", flatScene);

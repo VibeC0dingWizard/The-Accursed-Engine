@@ -439,7 +439,7 @@ private:
         if (kind_.marker.empty() || guest()) return;
         unmark();
         const Landscape& land = blocks_->find(scene_)->landscape();
-        for (const auto [x, z] : {std::pair{low.x, low.z}, {low.x, high.z}, {high.x, low.z}, {high.x, high.z}}) {
+        for (const auto& [x, z] : {std::pair{low.x, low.z}, {low.x, high.z}, {high.x, low.z}, {high.x, high.z}}) {
             const Vec3 at{static_cast<double>(x), land.surface(x, z) + 0.6, static_cast<double>(z)};
             const ObjectId made = project_->make(kind_.marker, &at);
             for (const auto& one : project_->objects()) {

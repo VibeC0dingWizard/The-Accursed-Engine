@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "accursed/commands/commands.hpp"
+#include "accursed/gameplay/gameplay.hpp"
 #include "accursed/kernel/kernel.hpp"
 #include "accursed/machines/machines.hpp"
 #include "accursed/network/network.hpp"
@@ -30,6 +31,7 @@ namespace {
 // ---- Numbers worth changing ----
 constexpr double apart = 0.5;          // meters from one thing on a belt to the next
 constexpr double thingSize = 0.3;
+constexpr double pastMiddle = 0.51;    // where things lie that were worked on
 constexpr double seen = 48;            // meters from the player, for things and wires that are drawn
 constexpr double looksAgain = 0.5;     // seconds between two looks at who is close and which wires there are
 constexpr double wireThick = 0.07, wireSag = 0.06; // meters, and how far a wire hangs down for each meter of it
@@ -48,6 +50,7 @@ struct ConveyorKind {
     bool needsSignal = false;
     bool turns = false; // only runs while something turns it, and as fast as that does
     double high = 1; // meters from the bottom of the block to where things lie
+    int holds = 0;   // of a depot, or 0 for a conveyor
 };
 struct Thing {
     std::string item;
@@ -64,8 +67,8 @@ struct Belt {
 class BeltsModule final : public Module, public Belts, public GamePart {
 public:
     ModuleInfo info() const override {
-        return {"AI_accursed-belts", {0, 1}, {{"belts", {1, 0}}},
-                {{"world", {1, 0}}, {"rendering", {1, 7}}, {"physics", {1, 4}}, {"blocks", {1, 3}}, {"machines", {1, 1}}, {"processing", {1, 3}}, {"rotation", {1, 0}}, {"network", {1, 3}}, {"commands", {1, 0}}, {"game parts", {1, 2}}}};
+        return {"AI_accursed-belts", {0, 1}, {{"belts", {1, 1}}},
+                {{"world", {1, 0}}, {"rendering", {1, 7}}, {"physics", {1, 4}}, {"blocks", {1, 3}}, {"machines", {1, 1}}, {"processing", {1, 3}}, {"rotation", {1, 0}}, {"network", {1, 3}}, {"gameplay", {1, 5}}, {"commands", {1, 0}}, {"game parts", {1, 2}}}};
     }
 
     void start(Kernel& kernel) override {
@@ -77,6 +80,7 @@ public:
         processing_ = &kernel.get<Processing>();
         rotation_ = &kernel.get<Rotation>();
         network_ = &kernel.get<Network>();
+        gameplay_ = &kernel.get<Gameplay>();
         parts_ = &kernel.get<GameParts>();
         parts_->add(*this);
         changed_ = kernel.messages().subscribe<BlockChanged>([this](const BlockChanged& change) {
@@ -107,20 +111,100 @@ public:
         return all;
     }
 
+    // ---- For machines that work with what lies there ----
+
+    bool carries(const BlockPlace& at) const override { return grid_ && conveyors_.contains(at); }
+    bool isDepot(const BlockPlace& at) const override {
+        const ConveyorKind* kind = carries(at) ? kindAt(at) : nullptr;
+        return kind && kind->holds > 0;
+    }
+    std::vector<Lying> lying(const BlockPlace& at) override {
+        std::vector<Lying> all;
+        const auto [belt, slot] = find(at);
+        if (!belt) return all;
+        for (const auto& thing : belt->things) {
+            if (slotOf(*belt, thing) != slot) continue;
+            const double part = thing.at - static_cast<double>(slot);
+            all.push_back({thing.item, part > (pastMiddle + 0.5) / 2, isDepot(at) || part > 0.5 - 1e-6});
+        }
+        return all;
+    }
+    bool lay(const BlockPlace& at, const std::string& item, bool done) override {
+        const auto [belt, slot] = find(at);
+        if (!belt) return false;
+        const Thing thing{item, static_cast<double>(slot) + (done ? pastMiddle : 0.5)};
+        if (isDepot(at)) {
+            if (belt->things.size() >= static_cast<std::size_t>(kindAt(at)->holds)) return false;
+        } else if ((!done && held_.contains(at)) || std::any_of(belt->things.begin(), belt->things.end(), [&](const Thing& one) { return std::abs(one.at - thing.at) < apart * 0.9; })) return false;
+        belt->things.insert(std::find_if(belt->things.begin(), belt->things.end(), [&](const Thing& one) { return one.at < thing.at; }), thing);
+        return true;
+    }
+    std::string lift(const BlockPlace& at, const std::function<bool(const Lying&)>& wanted) override {
+        const auto [belt, slot] = find(at);
+        if (!belt) return "";
+        const bool depot = isDepot(at);
+        for (auto thing = belt->things.begin(); thing != belt->things.end(); ++thing) {
+            if (slotOf(*belt, *thing) != slot) continue;
+            const double part = thing->at - static_cast<double>(slot);
+            if (!wanted({thing->item, part > (pastMiddle + 0.5) / 2, depot || part > 0.5 - 1e-6})) continue;
+            const Thing gone = *thing;
+            belt->things.erase(thing);
+            hide(gone.shown);
+            return gone.item;
+        }
+        return "";
+    }
+    void stopHere(const BlockPlace& at, std::function<bool(const std::string&)> wanted) override {
+        if (wanted) stops_[at] = std::move(wanted);
+        else stops_.erase(at);
+    }
+    void hold(const BlockPlace& at, std::optional<std::string> item) override {
+        const auto found = held_.find(at);
+        if (found != held_.end()) {
+            if (item && found->second.item == *item) return;
+            hide(found->second.shown);
+            held_.erase(found);
+        }
+        if (item) held_[at] = Thing{*item, 0.5};
+    }
+
+    // The color of its block, or always the same one of its own.
+    [[nodiscard]] Color colorOf(const std::string& item) override {
+        const auto [found, isNew] = colors_.try_emplace(item);
+        if (!isNew) return found->second;
+        const auto block = grid_->kinds().find(item);
+        if (block && !grid_->kinds().kind(*block).parts.empty() && !grid_->kinds().kind(*block).parts.front().skin) return found->second = grid_->kinds().kind(*block).parts.front().color;
+        unsigned number = 2166136261u;
+        for (const char letter : item) number = (number ^ static_cast<unsigned char>(letter)) * 16777619u;
+        const auto shade = [&](int by) { return 0.35f + 0.5f * static_cast<float>(number >> by & 255u) / 255.0f; };
+        return found->second = {shade(0), shade(8), shade(16)};
+    }
+
     // ---- As a part of the game ----
 
-    std::vector<std::string> sections() const override { return {"conveyor"}; }
+    std::vector<std::string> sections() const override { return {"conveyor", "depot"}; }
 
     void load(const GameData& game) override {
         std::vector<ConveyorKind> kinds;
         for (const auto& [scene, section] : game.others) {
-            if (section.kind != "conveyor") continue;
+            if (section.kind != "conveyor" && section.kind != "depot") continue;
             const auto wrong = [&section = section](const std::string& what) { throw ProjectError(section.file, section.line, what); };
             if (section.name.empty()) wrong("This needs the name of a block, such as [conveyor belt]");
-            if (std::any_of(kinds.begin(), kinds.end(), [&section = section](const auto& one) { return one.block == section.name; })) wrong("There is already a [conveyor " + section.name + "]");
+            if (std::any_of(kinds.begin(), kinds.end(), [&section = section](const auto& one) { return one.block == section.name; })) wrong("There is already a [conveyor] or [depot] for '" + section.name + "'");
             if (std::none_of(game.scenes.begin(), game.scenes.end(), [&section = section](const auto& one) { return one.second.landscape && one.second.landscape->kinds->find(section.name); })) wrong("There is no [block " + section.name + "]");
             Fields fields(section);
             ConveyorKind made{.block = section.name};
+            if (section.kind == "depot") {
+                const double holds = fields.number("holds", 16);
+                made.speed = 0;
+                made.high = fields.number("high", made.high);
+                fields.finish();
+                if (!(holds >= 1 && holds <= 64) || holds != std::floor(holds)) wrong("'holds' should be a whole number from 1 to 64");
+                if (!(made.high > 0 && made.high <= 1)) wrong("'high' should be more than 0, and at most 1 meter");
+                made.holds = static_cast<int>(holds);
+                kinds.push_back(std::move(made));
+                continue;
+            }
             made.speed = fields.number("speed", made.speed);
             made.needsSignal = fields.yes("needs signal", false);
             made.turns = fields.yes("turns", false);
@@ -193,9 +277,12 @@ public:
         }
         if (kindOf_.empty()) return;
         carryBodies(seconds);
-        if (guest() || conveyors_.empty()) return;
+        if (guest() || (conveyors_.empty() && known_)) return;
         if (!known_) join();
         for (auto& belt : belts_) run(belt, seconds);
+        for (auto& [at, thing] : held_) {
+            if (const auto [belt, slot] = find(at); belt && !thing.item.empty()) show(*belt, thing, slot, 0);
+        }
     }
 
 private:
@@ -211,6 +298,9 @@ private:
         wires_.clear();
         wiresLeft_ = 0;
         belts_.clear();
+        slots_.clear();
+        held_.clear();
+        stops_.clear();
         loose_.clear();
         conveyors_.clear();
         kindOf_.clear();
@@ -219,12 +309,27 @@ private:
     }
     void dropThings() {
         Scene* scene = scene_.empty() ? nullptr : world_->findScene(scene_);
+        const auto drop = [&](Thing& thing) {
+            if (scene && scene->has(thing.shown)) scene->remove(thing.shown);
+            thing.shown = 0;
+        };
         for (auto& belt : belts_) {
-            for (auto& thing : belt.things) {
-                if (scene && scene->has(thing.shown)) scene->remove(thing.shown);
-                thing.shown = 0;
-            }
+            for (auto& thing : belt.things) drop(thing);
         }
+        for (auto& [at, thing] : held_) drop(thing);
+    }
+
+    void hide(ObjectId shown) {
+        Scene* scene = world_->findScene(scene_);
+        if (scene && scene->has(shown)) scene->remove(shown);
+    }
+    [[nodiscard]] static std::size_t slotOf(const Belt& belt, const Thing& thing) { return std::min(static_cast<std::size_t>(std::max(thing.at, 0.0)), belt.places.size() - 1); }
+    // The belt that has this place, and which one of its places that is. Null when there is none.
+    [[nodiscard]] std::pair<Belt*, std::size_t> find(const BlockPlace& at) {
+        if (!grid_ || guest()) return {nullptr, 0};
+        if (!known_) join();
+        const auto found = slots_.find(at);
+        return found == slots_.end() ? std::pair<Belt*, std::size_t>{nullptr, 0} : std::pair{&belts_[found->second.first], found->second.second};
     }
 
     // ---- Which conveyors there are ----
@@ -262,6 +367,7 @@ private:
         std::map<BlockPlace, std::vector<BlockPlace>> from;
         for (const auto& at : conveyors_) {
             const BlockPlace next = sum(at, wayOf(at));
+            if (isDepot(at) || isDepot(next)) continue; // each of these is by itself
             if (conveyors_.contains(next) && sum(next, wayOf(next)) != at) from[next].push_back(at);
         }
         // Straight on is the same belt. One that comes from the side is a belt of its own, which ends there.
@@ -288,13 +394,14 @@ private:
             if (!before(at)) follow(at);
         }
         for (const auto& at : conveyors_) follow(at); // the ones that go round in a circle
+        slots_.clear();
+        for (std::size_t i = 0; i < belts_.size(); ++i) {
+            for (std::size_t slot = 0; slot < belts_[i].places.size(); ++slot) slots_[belts_[i].places[slot]] = {i, slot};
+        }
         for (const auto& loose : loose_) {
-            for (auto& belt : belts_) {
-                const auto slot = std::find(belt.places.begin(), belt.places.end(), loose.at);
-                if (slot == belt.places.end()) continue;
-                belt.things.push_back({loose.item, static_cast<double>(slot - belt.places.begin()) + loose.part});
-                break;
-            }
+            const auto slot = slots_.find(loose.at);
+            if (slot != slots_.end()) belts_[slot->second.first].things.push_back({loose.item, static_cast<double>(slot->second.second) + loose.part});
+            else if (gameplay_->knowsItem(loose.item)) (void)gameplay_->give(loose.item, 1); // somebody took away what it lay on
         }
         loose_.clear();
         for (auto& belt : belts_) {
@@ -304,13 +411,29 @@ private:
 
     // ---- Things ----
 
+    // How far a thing can go on towards next before a machine stops it.
+    [[nodiscard]] double upTo(const Belt& belt, const Thing& thing, double next) const {
+        if (stops_.empty() && held_.empty()) return next;
+        for (auto slot = static_cast<std::size_t>(std::max(std::ceil(thing.at - 0.5 - 1e-6), 0.0)); slot < belt.places.size(); ++slot) {
+            const double middle = static_cast<double>(slot) + 0.5;
+            if (middle - apart >= next) break;
+            if (held_.contains(belt.places[slot])) return middle - apart;
+            const auto stop = stops_.find(belt.places[slot]);
+            if (middle < next && stop != stops_.end() && stop->second(thing.item)) return middle;
+        }
+        return next;
+    }
     void run(Belt& belt, double seconds) {
+        if (isDepot(belt.places.front())) {
+            for (std::size_t i = 0; i < belt.things.size(); ++i) show(belt, belt.things[i], 0, i + (held_.contains(belt.places.front()) ? 1 : 0));
+            return;
+        }
         const BlockPlace last = belt.places.back(), first = belt.places.front();
         const BlockPlace end = sum(last, wayOf(last));
         double free = belt.length() + apart; // up to where the next thing can go
         for (auto thing = belt.things.begin(); thing != belt.things.end();) {
             const BlockPlace& under = belt.places[std::min(static_cast<std::size_t>(std::max(thing->at, 0.0)), belt.places.size() - 1)];
-            if (runs(under)) thing->at = std::max(thing->at, std::min({thing->at + speedOf(under) * seconds, free - apart, belt.length()}));
+            if (runs(under)) thing->at = std::max(thing->at, std::min({upTo(belt, *thing, thing->at + speedOf(under) * seconds), free - apart, belt.length()}));
             // In a circle, it goes on where the belt comes back to.
             if (const auto again = std::find(belt.places.begin(), belt.places.end(), end); thing->at >= belt.length() - 1e-6 && again != belt.places.end()) {
                 const double at = static_cast<double>(again - belt.places.begin());
@@ -331,7 +454,7 @@ private:
                 continue;
             }
             free = thing->at;
-            show(belt, *thing);
+            show(belt, *thing, slotOf(belt, *thing), 0);
             ++thing;
         }
         // The next one, from the station at its start.
@@ -344,32 +467,23 @@ private:
     }
     // At the end of a belt: into a station, or onto another belt.
     bool handOver(const BlockPlace& to, const std::string& item) {
-        if (conveyors_.contains(to)) {
-            for (auto& other : belts_) {
-                const auto slot = std::find(other.places.begin(), other.places.end(), to);
-                if (slot == other.places.end()) continue;
-                const double at = static_cast<double>(slot - other.places.begin()) + 0.5;
-                if (std::any_of(other.things.begin(), other.things.end(), [&](const Thing& one) { return std::abs(one.at - at) < apart * 0.9; })) return false;
-                const auto after = std::find_if(other.things.begin(), other.things.end(), [&](const Thing& one) { return one.at < at; });
-                other.things.insert(after, Thing{item, at});
-                return true;
-            }
-            return false;
-        }
+        if (conveyors_.contains(to)) return lay(to, item, false);
         const auto store = processing_->storeAt(to);
         return store && processing_->bring(*store, item);
     }
 
-    void show(const Belt& belt, Thing& thing) {
+    // pile is its number among those that lie together on a depot.
+    void show(const Belt& belt, Thing& thing, std::size_t slot, std::size_t pile) {
         Scene& scene = *world_->findScene(scene_);
-        const std::size_t slot = std::min(static_cast<std::size_t>(std::max(thing.at, 0.0)), belt.places.size() - 1);
         const BlockPlace& at = belt.places[slot];
         const Vec3 way = inWorld(wayOf(at));
         // Around a corner it goes to the middle first, and then the new way.
-        const double part = thing.at - static_cast<double>(slot) - 0.5;
-        const Vec3 along = part < 0 && slot > 0 ? inWorld(wayOf(belt.places[slot - 1])) : way;
         const ConveyorKind* kind = kindAt(at);
-        const Vec3 place = geometry::plus(geometry::plus(inWorld(at), {0, (kind ? kind->high : 1) + thingSize / 2, 0}), geometry::times(along, part));
+        const bool depot = kind && kind->holds > 0, held = held_.contains(at) && &held_.at(at) == &thing;
+        const double part = depot || held ? 0 : thing.at - static_cast<double>(slot) - 0.5;
+        const Vec3 along = part < 0 && slot > 0 ? inWorld(wayOf(belt.places[slot - 1])) : way;
+        Vec3 place = geometry::plus(geometry::plus(inWorld(at), {0, (kind ? kind->high : 1) + thingSize / 2, 0}), geometry::times(along, part));
+        if (depot && !held) place = geometry::plus(place, {pile % 2 == 0 ? -0.18 : 0.18, static_cast<double>(pile / 4) * thingSize * 1.05, pile / 2 % 2 == 0 ? -0.18 : 0.18});
         const ObjectId player = project_->player();
         const Vec3 gap = scene.has(player) ? geometry::minus(scene.placement(player).position, place) : Vec3{};
         const bool close = std::hypot(gap.x, gap.y, gap.z) < seen;
@@ -381,17 +495,6 @@ private:
             scene.remove(thing.shown);
             thing.shown = 0;
         } else scene.place(thing.shown, {place, {}});
-    }
-    // The color of its block, or always the same one of its own.
-    [[nodiscard]] Color colorOf(const std::string& item) {
-        const auto [found, isNew] = colors_.try_emplace(item);
-        if (!isNew) return found->second;
-        const auto block = grid_->kinds().find(item);
-        if (block && !grid_->kinds().kind(*block).parts.empty() && !grid_->kinds().kind(*block).parts.front().skin) return found->second = grid_->kinds().kind(*block).parts.front().color;
-        unsigned number = 2166136261u;
-        for (const char letter : item) number = (number ^ static_cast<unsigned char>(letter)) * 16777619u;
-        const auto shade = [&](int by) { return 0.35f + 0.5f * static_cast<float>(number >> by & 255u) / 255.0f; };
-        return found->second = {shade(0), shade(8), shade(16)};
     }
 
     // ---- People and creatures ----
@@ -471,6 +574,7 @@ private:
     Processing* processing_ = nullptr;
     Rotation* rotation_ = nullptr;
     Network* network_ = nullptr;
+    Gameplay* gameplay_ = nullptr;
     GameParts* parts_ = nullptr;
     Project* project_ = nullptr;
     const BlockGrid* grid_ = nullptr;
@@ -479,6 +583,9 @@ private:
     std::map<BlockId, const ConveyorKind*> kindOf_;
     std::set<BlockPlace> conveyors_; // that somebody built
     std::vector<Belt> belts_;
+    std::map<BlockPlace, std::pair<std::size_t, std::size_t>> slots_; // the number of the belt there, and of the place in it
+    std::map<BlockPlace, Thing> held_;                                // what machines work on
+    std::map<BlockPlace, std::function<bool(const std::string&)>> stops_;
     bool known_ = false;             // whether these are still right
     struct Loose {
         BlockPlace at;

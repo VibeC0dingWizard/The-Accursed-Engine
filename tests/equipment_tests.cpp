@@ -15,7 +15,7 @@ const std::string rules =
     "title = Gear\nstart = one\n[value health]\nstart = 100\n[value damage]\nstart = 4\n[value armor]\n[value life]\nstart = 1000\nleast = 0\n"
     "[value fights]\n[value waved]\n"
     "[slot main hand]\nattack = left\nempty = Bare hand\n[slot off hand]\nattack = right\n[slot ring]\nplaces = 2\n[slot body]\n"
-    "[fighting]\ndamage = damage\nwait = 0.3\nwhen fighting = add 1 fights\n"
+    "[value haste]\n[fighting]\ndamage = damage\nwait = 0.3\nquicker = haste\nwhen fighting = add 1 fights\n"
     "[item sword]\ntitle = Sword\n[item knife]\n[item staff]\n[item band]\n[item mail]\n[item dust]\n"
     "[gear sword]\nslot = main hand, off hand\nhits for = 14\nrunes = 1\n[gear knife]\nslot = main hand, off hand\nhits for = 9\nrunes = 2\n";
 const std::string rest =
@@ -87,6 +87,21 @@ int main() {
         game->run(0.5);
         game.click(MouseButton::left);
         CHECK(game.value("waved") == 1);
+    });
+    test("a value makes attacks follow each other faster", [] {
+        Game game;
+        CHECK(game->say("give 1 sword; equip sword; fight"));
+        game.click(MouseButton::left);
+        game->run(0.05);
+        game.click(MouseButton::left); // 0.3 seconds have not passed
+        CHECK(game.value("life", "enemy") == 986);
+        game->run(0.5);
+        CHECK(game->say("add 300 haste"));
+        game.click(MouseButton::left);
+        game->run(0.05);
+        game.click(MouseButton::left);
+        CHECK(game.value("life", "enemy") == 958);
+        CHECK(failsWith([&] { TestFolder other; other.write("scenes/a.txt", flatScene).write("game.txt", "[value damage]\n[slot hand]\nattack = left\n[fighting]\ndamage = damage\nquicker = hurry\n"); checkGame(other.folder); }, "no [value hurry]"));
     });
     test("one thing cannot be in two hands", [] {
         Game game;

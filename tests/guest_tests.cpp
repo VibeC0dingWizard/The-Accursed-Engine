@@ -112,7 +112,7 @@ int main() {
     });
     test("guests use the chests of the host", [] {
         TestFolder game;
-        game.write("game.txt", settings("[item gem]\n[item chest]\n[block stone]\n[block chest]\nitem = chest\nwhen used = crafting chest\n[station chest]\nholds = 15\n")).write("scenes/a.txt", "environment = 3D\n[landscape]\nsurface = stone\nhills = 0\ndepth = 8\n[object hero]\ncontrols = player\nposition = 0, 0, 0\n");
+        game.write("game.txt", settings("guests may build = yes\n[item gem]\n[item chest]\n[block stone]\n[block chest]\nitem = chest\nwhen used = crafting chest\n[station chest]\nholds = 15\n")).write("scenes/a.txt", "environment = 3D\n[landscape]\nsurface = stone\nhills = 0\ndepth = 8\n[object hero]\ncontrols = player\nposition = 0, 0, 0\n");
         Playing host(game.folder), ann(game.folder);
         CHECK(host.say("host") && ann.say("nickname Ann; join 127.0.0.1"));
         run(0.8, {&host, &ann});

@@ -118,6 +118,8 @@ public:
     [[nodiscard]] virtual bool knowsItem(const std::string& item) const = 0;
     // Finishes the kind of a worked item, which starts as a copy of its base. False when nobody can have made that. Null for none.
     virtual void useWorker(std::function<bool(ItemKind& item)> worker) = 0;
+    // The same for the worked items of one base alone, such as potions that players mix. This one is asked first. Null for none.
+    virtual void useWorkerOf(const std::string& base, std::function<bool(ItemKind& item)> worker) = 0;
     // The names of what the player has of this item, worked or not. The best names come last.
     [[nodiscard]] virtual std::vector<std::string> carriedOf(const std::string& item) const = 0;
     // What a sum such as "smithing*0.5+luck" is now. It can have values, and what texts can show. Empty when it is none.

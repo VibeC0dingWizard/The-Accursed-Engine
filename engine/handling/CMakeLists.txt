@@ -1,0 +1,4 @@
+# Made by AI
+add_library(accursed_handling STATIC src/handling_module.cpp)
+target_include_directories(accursed_handling PUBLIC include)
+target_link_libraries(accursed_handling PUBLIC accursed_belts accursed_gameplay accursed_interface accursed_machines accursed_network accursed_processing accursed_project accursed_rotation accursed_stations)

@@ -1,0 +1,4 @@
+# Made by AI
+add_library(accursed_races STATIC src/races_module.cpp)
+target_include_directories(accursed_races PUBLIC include)
+target_link_libraries(accursed_races PUBLIC accursed_project accursed_people PRIVATE accursed_attributes accursed_gameplay accursed_interface accursed_looks)

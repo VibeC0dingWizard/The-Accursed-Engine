@@ -6,6 +6,7 @@
 #include "accursed/gameplay/gameplay.hpp"
 #include "accursed/holding/holding.hpp"
 #include "accursed/interface/interface.hpp"
+#include "accursed/looks/looks.hpp"
 #include "accursed/project/project.hpp"
 #include "accursed/shooting/shooting.hpp"
 #include "accursed/tools/tools.hpp"
@@ -33,8 +34,12 @@ const std::string rules =
 const std::string scene = "environment = 2D\n[object hero]\ncontrols = player\n[object dummy]\nposition = 1.5, 0\nsize = 1, 1\nbody = still\nwhen hit = add -damage life to this; weapon parts; weapon enchantments\n[object floor]\nposition = 0, -1\nsize = 60, 1\nbody = still\n";
 
 struct Game {
-    explicit Game(const std::string& other = scene) {
-        files.write("game.txt", rules).write("scenes/one.txt", other).write("models/body.txt", "[part body]\nposition = 0, 1, 0\nsize = 0.5, 1, 0.3\n[part left arm]\nposition = -0.4, 1, 0\nsize = 0.2, 0.8, 0.2\n");
+    explicit Game(const std::string& other = scene, const std::string& more = "", const std::string& assembling = "", const std::vector<std::pair<std::string, std::string>>& added = {}) {
+        std::string all = rules;
+        for (auto [before, text] : added) all.insert(all.find(before) + before.size(), text);
+        all.insert(all.find("[assembling]\n") + 13, assembling);
+        files.write("models/worn.txt", "[part body]\nposition = 0, 1, 0\nsize = 0.6, 1, 0.4\ncolor = #A0A0A0\n");
+        files.write("game.txt", all + more).write("scenes/one.txt", other).write("models/body.txt", "[part body]\nposition = 0, 1, 0\nsize = 0.5, 1, 0.3\n[part left arm]\nposition = -0.4, 1, 0\nsize = 0.2, 0.8, 0.2\n");
         files.write("models/blade.txt", "[part a]\nposition = 0, 0.4, 0\nsize = .03, .6, .1\ncolor = #808080\n").write("models/grip.txt", "[part a]\nsize = .05, .2, .05\ncolor = #FFFFFF\n[part b]\nposition = 0, 0, 0.1\nsize = .05, .2, .05\ncolor = #C8A040\n");
         game = std::make_unique<Playing>(files.folder);
         game->run(0.5);
@@ -202,6 +207,39 @@ int main() {
         game->say("open save first");
         game->run(0.5);
         CHECK(game->failed.empty() && game.play().count(tool) == 1 && game.tools().left(tool) == left && game.made().canHone(tool) && game.gear().worn("main hand") == sword && game.play().count("guard~iron.1") == 1);
+    });
+    test("armor of a material that only says how hard it hits, and parts that take less of it", [] {
+        Game game(scene, "[slot body]\n[value fire]\n[item plates]\n[item knees]\n[item cuirass]\n[gear cuirass]\nslot = body\n[assembly cuirass]\nparts = plates, knees\n"
+                         "[component plates]\nplace = plates\nkinds = metal\nneeds = 2\nprotects = 1\nweighs = 3\n[component knees]\nplace = knees\nkinds = metal\nprotects = 0.5\nof its material = 0.4\n",
+                  "protects = armor\nprotects by hits = 0.4\n", {{"[stuff iron]\n", "gives = 10 fire\n"}});
+        game->say("give 1 cuirass~plates.iron.0~knees.iron.0");
+        game->say("equip cuirass~plates.iron.0~knees.iron.0");
+        const double hits = 14; // of iron
+        CHECK(game->failed.empty() && near(game.value("armor"), std::round(hits * 0.4 * 1.5)) && game.value("fire") == 14);
+    });
+    test("armor is made of parts too, and protects like its materials", [] {
+        Game game(scene, "[slot body]\n[value fire]\n[item plates]\ntitle = Plates\n[item lining]\ntitle = Lining\n[item cuirass]\ntitle = Armor\n[gear cuirass]\nslot = body\n[assembly cuirass]\nparts = plates, lining\n"
+                         "[component plates]\nplace = plates\nkinds = metal, gem\nneeds = 4\nprotects = 1\nmakes = Armor\nworn = plates\n[component lining]\nplace = lining\nkinds = wood\nprotects by = 50\ngives = 3 fire\n"
+                         "[worn plates]\nmodel = worn\n", "protects = armor\n", {{"[stuff iron]\n", "protects = 5\nwhen made = add 1 silvery\n"}, {"[stuff steel]\n", "protects = 8\nprotects as plates = 10\n"}});
+        game->say("give 20 iron");
+        game->say("give 20 steel");
+        game->say("give 20 wood");
+        game->say("give 20 ruby");
+        CHECK(game->failed.empty() && game.made().make("plates", {"iron"}) == "plates~iron.0" && game.value("silvery") == 1);
+        CHECK(game.refused([&] { (void)game.made().make("plates", {"ruby"}); }) == "It cannot be made of this"); // it protects from nothing
+        game->say("set craft to 30"); // two steps
+        CHECK(game.made().make("plates", {"steel"}) == "plates~steel.2" && game.value("silvery") == 1);
+        (void)game.made().make("lining", {"wood"});
+        const std::string plain = game.made().join("cuirass", {"plates~iron.0", "lining~wood.2"});
+        game->say("equip " + plain);
+        CHECK(game->failed.empty() && game.gear().worn("body") == plain && near(game.value("armor"), std::round(5 * 1.6)) && game.value("fire") >= 3);
+        CHECK(!game.made().canHone(plain) && !game.made().strikes("plates"));
+        // Worked over in place, with what its materials do again.
+        const std::string better = game.made().rework(plain);
+        CHECK(better == "cuirass~plates.iron.2~lining.wood.2" && game.value("silvery") == 2 && game.gear().worn("body") == better && game.value("armor") > 8);
+        CHECK(game.made().wornOf("plates") == "plates" && near(game.made().colorOf(*game.made().part("plates~steel.2")).red, 1));
+        game->run(1);
+        CHECK(game->kernel.get<Looks>().shown().find("worn=plates+808080") != std::string::npos);
     });
     test("the menus lead from materials to a sword", [] {
         Game game;

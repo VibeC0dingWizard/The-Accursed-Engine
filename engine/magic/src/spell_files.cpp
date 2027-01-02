@@ -184,6 +184,9 @@ MagicFiles readMagic(const GameData& game) {
             made.handPower = valueOrNumber("hand power", fields.text("hand power", made.handPower));
             made.savesHealth = valueOrNumber("saves health", fields.text("saves health", made.savesHealth));
             made.savesItems = valueOrNumber("saves items", fields.text("saves items", made.savesItems));
+            made.criticalChance = valueOrNumber("critical chance", fields.text("critical chance", made.criticalChance));
+            made.criticalDamage = valueOrNumber("critical damage", fields.text("critical damage", made.criticalDamage));
+            made.pierces = valueOrNumber("pierces", fields.text("pierces", made.pierces));
             made.castsFaster = valueOrNumber("casts faster", fields.text("casts faster", made.castsFaster));
             made.waitsLess = valueOrNumber("waits less", fields.text("waits less", made.waitsLess));
             made.bothHands = valueOrNumber("both hands", fields.text("both hands", made.bothHands));

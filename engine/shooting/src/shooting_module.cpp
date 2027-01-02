@@ -46,6 +46,7 @@ double lengthOf(const Vec3& way) { return std::sqrt(geometry::dot(way, way)); }
 struct ShooterKind {
     std::vector<std::string> ammo; // items, or what they are assemblies of
     double speed = 30;
+    std::string faster; // the value with percent that it flies faster
     std::string whenShot;
 };
 // One [ammo], with the name of its item.
@@ -135,7 +136,7 @@ public:
         const AmmoKind& about = ammo_.at(itemBase(ammo));
         const GearKind* gear = equipment_->gear(ammo);
         const auto [from, way] = aim();
-        Flying one{.shooter = item, .ammo = ammo, .damage = damage + about.hits + (gear ? gear->hits : 0), .falls = about.falls, .at = plus(from, times(way, 0.6)), .speed = times(way, kind.speed)};
+        Flying one{.shooter = item, .ammo = ammo, .damage = damage + about.hits + (gear ? gear->hits : 0), .falls = about.falls, .at = plus(from, times(way, 0.6)), .speed = times(way, kind.speed * (kind.faster.empty() ? 1 : std::max(1 + gameplay_->value(kind.faster) / 100, 0.1)))};
         // Not through a wall that is right in front.
         if (physics_->firstHit(scene_, from, way, 0.6, project_->player())) one.at = from;
         one.object = show(ammo, one.at, way);
@@ -189,6 +190,8 @@ public:
                     }
                     if (made.ammo.empty()) wrong("Say what it shoots, such as: ammo = arrow");
                     made.speed = number("speed", made.speed, 1, 200);
+                    made.faster = fields.text("faster", "");
+                    if (!made.faster.empty() && !gameplay_->values().contains(made.faster)) wrong("There is no [value " + made.faster + "]");
                     made.whenShot = fields.text("when shot", "");
                     if (!made.whenShot.empty()) lines.push_back({made.whenShot, section.file, section.line});
                     if (!shooters.emplace(section.name, std::move(made)).second) wrong("There are two of these named '" + section.name + "'");

@@ -1001,7 +1001,9 @@ private:
         const std::string name = object->name; // a copy, because it may be gone after this
         const CreatureMagic& own = creature(*object);
         const auto among = [&](const std::vector<std::string>& schools) { return std::find(schools.begin(), schools.end(), spell.school) != schools.end(); };
-        const double part = among(own.weak) ? weakPart : among(own.resists) ? resistPart : 1;
+        const double pierced = std::clamp(numberOf(files_.magic.pierces) / 100, 0.0, 1.0);
+        const bool critical = spell.damage > 0 && std::uniform_real_distribution<double>(0, 100)(random_) < numberOf(files_.magic.criticalChance);
+        const double part = (among(own.weak) ? weakPart : among(own.resists) ? resistPart + (1 - resistPart) * pierced : 1) * (critical ? std::max(1 + numberOf(files_.magic.criticalDamage) / 100, 1.0) : 1);
         const Vec3 at = scene().placement(id).position;
         if (spell.pushes != 0 && physics_->body(scene_, id).kind == BodyKind::moving) {
             Vec3 way = minus(at, from);
@@ -1294,7 +1296,7 @@ private:
             if (!files_.schools.contains(rest)) throw CommandError("There is no [school " + rest + "]");
         }});
         commands_->add({"learn", "learn <spell>: the player knows it from now on. Also for a [rune]", [this](const std::string& rest, const Doer&) { learn(rest); }, needsAny});
-        commands_->add({"forget spell", "forget spell <name>: takes away one that the player made", [this](const std::string& rest, const Doer&) { forget(rest); }, {}});
+        commands_->add({"forget spell", "forget spell <name>: takes away one that the player made or learned", [this](const std::string& rest, const Doer&) { forget(rest); }, {}});
         commands_->add({"spells", "spells: shows the spells that the player knows", [this](const std::string&, const Doer&) { showSpells(); }, {}});
         commands_->add({"make spell", "make spell: opens the menu where runes become a spell", [this](const std::string&, const Doer&) { showMaking(); }, {}});
         commands_->add({"afflict", "afflict <status> to <this, player, nearest or an object>: starts a [status]. Add 'for 5' for so many seconds", [this](const std::string& rest, const Doer& who) {
@@ -1637,7 +1639,8 @@ private:
         interface_->open(std::move(menu));
     }
     void forget(const std::string& name) {
-        if (own_.erase(name) == 0) throw CommandError("The player made no spell named '" + name + "'");
+        if (own_.erase(name) == 0 && !files_.spells.contains(name)) throw CommandError("There is no spell named '" + name + "'");
+        known_.erase(name);
         std::erase(recent_, name);
         std::erase(pages_, name);
         if (page_ == name) page_ = pages_.empty() ? "" : pages_.front();

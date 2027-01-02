@@ -70,6 +70,8 @@ struct Work {
     double pace = 0;                       // of what drives it, or 0 when nothing does
     std::vector<int> nets;                 // of lines that carry things
     int power = 0;                         // the net it gets power from, or 0 when that is not known
+    bool handed = false;                   // what it works on was handed to it, and goes back there
+    std::vector<std::string> finished;     // of that
 };
 
 // Everything that is joined by lines.
@@ -87,7 +89,7 @@ struct Net {
 class ProcessingModule final : public Module, public Processing, public WorkingStations, public GamePart {
 public:
     ModuleInfo info() const override {
-        return {"AI_accursed-processing", {0, 1}, {{"processing", {1, 4}}}, {{"blocks", {1, 3}}, {"commands", {1, 1}}, {"game parts", {1, 0}}, {"interface", {1, 4}}, {"gameplay", {1, 5}}, {"stations", {1, 1}}}};
+        return {"AI_accursed-processing", {0, 1}, {{"processing", {1, 5}}}, {{"blocks", {1, 3}}, {"commands", {1, 1}}, {"game parts", {1, 0}}, {"interface", {1, 4}}, {"gameplay", {1, 5}}, {"stations", {1, 1}}}};
     }
 
     void start(Kernel& kernel) override {
@@ -157,20 +159,48 @@ public:
         return station;
     }
     std::string ready(const BlockPlace& at) override {
+        return readyOf(at, [](const std::string&) { return true; });
+    }
+    std::string readyOf(const BlockPlace& at, const std::function<bool(const std::string&)>& wanted) override {
         const Work* work = workAt(at);
         if (!work) return "";
         const auto& recipes = slow_.at(work->station);
         for (const auto& [item, count] : work->inside) {
             if (count <= 0 || !carried(item)) continue;
             // What a station still needs for its own work stays inside.
-            if (recipes.empty() || (makesIt(recipes, item) && !needsIt(recipes, item))) return item;
+            if ((recipes.empty() || (makesIt(recipes, item) && !needsIt(recipes, item))) && wanted(item)) return item;
         }
         return "";
     }
-    bool bring(const BlockPlace& at, const std::string& item) override {
+    bool takes(const BlockPlace& at, const std::string& item) override {
         const Work* work = workAt(at);
-        if (!work || (!slow_.at(work->station).empty() && !needsIt(slow_.at(work->station), item))) return false;
-        return put(at, item, 1) == 1;
+        if (!work || !gameplay_->knowsItem(item) || (!slow_.at(work->station).empty() && !needsIt(slow_.at(work->station), item))) return false;
+        const int most = roomFor(kindOf(*work), item);
+        return most <= 0 || filled(*work, item) < most;
+    }
+    bool bring(const BlockPlace& at, const std::string& item) override { return takes(at, item) && put(at, item, 1) == 1; }
+    bool enough(const BlockPlace& at, const std::string& recipe, const std::map<std::string, int>& brought) override {
+        Work* work = workAt(at);
+        if (!work || work->parts.empty() || !does(*work, recipe)) return false;
+        const RecipeKind& kind = gameplay_->recipes().at(recipe);
+        if (!allowed(kind, at)) return false;
+        const auto rest = restOf(kind, brought);
+        return std::all_of(rest.begin(), rest.end(), [&](const Amount& need) { return reachable(at, *work, need.item) >= need.count; });
+    }
+    bool begin(const BlockPlace& at, const std::string& recipe, const std::map<std::string, int>& brought) override {
+        if (!enough(at, recipe, brought)) return false;
+        Work& work = works_.at(at);
+        if (!work.running.empty() || !work.orders.empty()) return false;
+        for (const auto& need : restOf(gameplay_->recipes().at(recipe), brought)) (void)collect(at, need.item, need.count);
+        work.running = recipe;
+        work.left = lengthOf(work);
+        work.handed = true;
+        ask(at, work);
+        return true;
+    }
+    std::vector<std::string> finished(const BlockPlace& at) override {
+        const auto found = works_.find(at);
+        return found == works_.end() ? std::vector<std::string>{} : std::exchange(found->second.finished, {});
     }
     std::vector<std::pair<BlockPlace, BlockPlace>> wires() const override {
         std::vector<std::pair<BlockPlace, BlockPlace>> all;
@@ -432,11 +462,15 @@ public:
             }
         }
         for (const auto& [at, work] : works_) {
-            if (work.inside.empty() && work.orders.empty() && work.running.empty() && work.kept.empty() && work.last.empty()) continue;
+            if (work.inside.empty() && work.orders.empty() && work.running.empty() && work.kept.empty() && work.last.empty() && work.finished.empty()) continue;
             std::string text = work.running + "|" + textOf(work.busy ? std::max(work.due - now_, 0.0) * paceOf(work) : work.left) + "|" + work.kept + "|" + work.last + "|";
             for (const auto& order : work.orders) text += order + ";";
             text += "|";
             for (const auto& [item, count] : work.inside) text += std::to_string(count) + " " + item + ";";
+            if (work.handed || !work.finished.empty()) {
+                text += work.handed ? "|handed;" : "|;";
+                for (const auto& item : work.finished) text += item + ";";
+            }
             to["stations"][std::to_string(at.x) + " " + std::to_string(at.y) + " " + std::to_string(at.z)] = text;
         }
     }
@@ -476,7 +510,7 @@ public:
             std::istringstream place(name);
             BlockPlace at;
             const auto parts = pieces(text, '|');
-            if (!(place >> at.x >> at.y >> at.z) || parts.size() != 6) continue;
+            if (!(place >> at.x >> at.y >> at.z) || parts.size() < 6 || parts.size() > 7) continue;
             Work* work = workAt(at);
             if (!work) continue;
             const auto known = [&](const std::string& recipe) { return does(*work, recipe) ? recipe : std::string(); };
@@ -490,6 +524,13 @@ public:
             for (const auto& thing : pieces(parts[5], ';')) {
                 const auto [count, item] = firstWord(thing);
                 if (gameplay_->knowsItem(item)) change(at, *work, item, static_cast<int>(std::clamp(numberIn(count).value_or(0), 0.0, 1e6)));
+            }
+            if (parts.size() == 7) {
+                const auto rest = pieces(parts[6], ';');
+                work->handed = rest.front() == "handed" && !work->running.empty();
+                for (std::size_t i = 1; i < rest.size(); ++i) {
+                    if (gameplay_->knowsItem(rest[i])) work->finished.push_back(rest[i]);
+                }
             }
             ask(at, *work);
         }
@@ -569,6 +610,21 @@ private:
                 return std::find(fitting.begin(), fitting.end(), item) != fitting.end();
             });
         });
+    }
+    // What a recipe still needs besides this.
+    [[nodiscard]] std::vector<Amount> restOf(const RecipeKind& recipe, std::map<std::string, int> brought) const {
+        std::vector<Amount> rest;
+        for (Amount need : recipe.needs) {
+            for (const auto& item : gameplay_->fitting(need.item)) {
+                const auto some = brought.find(item);
+                if (some == brought.end()) continue;
+                const int used = std::min(some->second, need.count);
+                some->second -= used;
+                need.count -= used;
+            }
+            if (need.count > 0) rest.push_back(need);
+        }
+        return rest;
     }
     [[nodiscard]] static int insideOf(const Work& work, const std::string& item) {
         const auto found = work.inside.find(item);
@@ -772,6 +828,7 @@ private:
             }
         }
         if (guest()) return; // the host sends it
+        for (const auto& item : gone.finished) ++gone.inside[item];
         for (const auto& [item, count] : gone.inside) (void)gameplay_->give(item, count);
     }
 
@@ -1230,6 +1287,7 @@ private:
         }
         const RecipeKind recipe = gameplay_->recipes().at(work.running); // a copy, because commands can change everything
         work.running.clear();
+        const bool handed = std::exchange(work.handed, false);
         // One that goes on with the same does not let go of its power in between.
         const bool goesOn = kindOf(work).givesPower > 0 && next(at, work);
         if (goesOn) {
@@ -1241,6 +1299,10 @@ private:
         }
         std::vector<std::string> done;
         for (const auto& made : recipe.makes) {
+            if (handed) {
+                for (int i = 0; i < made.count; ++i) work.finished.push_back(gameplay_->made(made.item));
+                continue;
+            }
             done.push_back(gameplay_->made(made.item));
             change(at, work, done.back(), made.count);
         }

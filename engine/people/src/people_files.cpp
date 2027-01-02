@@ -66,6 +66,17 @@ public:
         }
         return all;
     }
+    // "3 armor, -10 most mana"
+    std::vector<std::pair<std::string, double>> gifts(const std::string& key) {
+        std::vector<std::pair<std::string, double>> all;
+        for (const auto& one : list(key)) {
+            const auto space = one.find(' ');
+            const auto value = numberIn(one.substr(0, space));
+            if (!value || space == std::string::npos) wrong("'" + key + "' has numbers with a name, such as: 3 armor, -10 most mana");
+            all.emplace_back(trimmed(one.substr(space + 1)), *value);
+        }
+        return all;
+    }
     void finish() { fields_.finish(); }
 
 private:
@@ -112,6 +123,8 @@ PeopleKind readEverybody(const Section& section) {
     made.womenNever = from.looks("women never");
     made.menNever = from.looks("men never");
     made.childrenNever = from.looks("children never");
+    made.womenWear = from.looks("women wear");
+    made.menWear = from.looks("men wear");
     made.old = from.looks("old");
     made.later = from.looks("later");
     made.laterSince = static_cast<int>(from.number("later since version", 0, 0, 1000000));
@@ -165,9 +178,24 @@ PersonalKind readPersonal(const Section& section) {
         made.object = from.text("object");
         made.shown = from.yes("shown", true);
         made.nights = from.yes("nights", false);
+        made.layer = from.yes("layer", false);
+        made.layerSince = static_cast<int>(from.number("layer since version", 0, 0, 1000000));
+        if (made.layer && !made.object.empty()) from.wrong("With layer = yes, their object is that of the race below");
+        made.marks = from.list("marks");
+        for (const auto& look : made.marks) {
+            if (const auto found = made.wears.find(look); found == made.wears.end() || found->second.empty()) from.wrong("'" + look + "' is one of the 'marks', so 'wears' needs choices for it");
+        }
+        made.playersWhen = from.text("players when");
+        made.forPlayers = from.yes("players", !made.playersWhen.empty());
+        if (made.forPlayers && made.layer == made.playersWhen.empty()) from.wrong(made.layer ? "Say when a player is one, such as: players when = vampire >= 1" : "Players choose a race, so 'players when' is only for one with layer = yes");
+        made.playersWear = from.looks("players wear");
+        made.whenChosen = from.text("when chosen");
+        made.creatures = from.gifts("creatures");
+        made.whenLeft = from.text("when left");
         made.villages = from.number("villages", 0, 0, 1);
         made.since = static_cast<int>(from.number("since version", 0, 0, 1000000));
     }
+    if (section.kind == "race" || section.kind == "blend") made.gives = from.gifts("gives");
     if (section.kind == "age") {
         const auto years = numberIn(made.name);
         if (!years || *years < 0 || *years > 200) from.wrong("The name is the years at which it begins, such as [age 60]");
@@ -241,12 +269,21 @@ PeopleFiles readPeople(const GameData& game) {
         else if (section.kind == "personality") add(made.personalities, readPersonal(section));
         else if (section.kind == "trait") add(made.traits, readPersonal(section));
         else if (section.kind == "race") add(made.races, readPersonal(section));
+        else if (section.kind == "blend") add(made.blends, readPersonal(section));
         else if (section.kind == "age") add(made.ages, readPersonal(section));
         else if (section.kind == "mood") add(made.moods, readPersonal(section));
         else if (section.kind == "way") add(made.ways, readWay(section));
     }
     std::stable_sort(made.moods.begin(), made.moods.end(), [](const PersonalKind& a, const PersonalKind& b) { return a.mood < b.mood; });
     std::stable_sort(made.ages.begin(), made.ages.end(), [](const PersonalKind& a, const PersonalKind& b) { return a.from < b.from; });
+    for (auto& blend : made.blends) {
+        for (const auto& race : made.races) {
+            for (const auto& layer : made.races) {
+                if (!race.layer && layer.layer && blend.name == race.name + " " + layer.name) blend.blendRace = race.name, blend.blendLayer = layer.name;
+            }
+        }
+        if (blend.blendRace.empty()) throw ProjectError(blend.file, blend.line, "[blend " + blend.name + "] needs the name of a [race] and then of one with layer = yes, such as [blend elf vampire]");
+    }
     if (!made.there) return made;
     for (const auto& one : made.ages) {
         if (!one.stopsAs.empty() && std::none_of(made.jobs.begin(), made.jobs.end(), [&](const PersonalKind& job) { return job.name == one.stopsAs; })) throw ProjectError(one.file, one.line, "There is no [job " + one.stopsAs + "]");

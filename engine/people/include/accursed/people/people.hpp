@@ -2,6 +2,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +26,7 @@ struct Person {
     std::string styled; // what a player chose for them instead, or empty
     std::string shown;  // what they look like now, such as with gray hair
     std::string race;   // the name of a [race], or empty
+    std::string kin;    // when that one is a layer, such as vampire, the [race] below it, or empty. Also in looks, such as "kin=elf"
     std::string job, personality; // names of a [job] and a [personality], or empty
     std::vector<std::string> traits;
     BlockPlace home;    // their bed, or the middle of the village
@@ -44,6 +46,29 @@ struct Settler {
     bool woman = false;
     int age = 0;
     int startAge = -1; // when it is not the same, see Person
+};
+
+// What players have of a [race]. Villagers have the same ones.
+struct RaceKind {
+    std::string name, title, text;
+    bool layer = false;                // goes on top of another race, such as vampire
+    bool forPlayers = false;           // can be chosen, or with a layer, happens
+    std::string when;                  // the condition for a layer
+    std::map<std::string, std::vector<std::string>> looks; // of a [look] the choices that come with it. A player begins with the first one
+    std::vector<std::string> marks;    // each [look] that stays theirs under a layer
+    std::vector<std::pair<std::string, double>> gives; // values
+    std::string whenChosen, whenLeft;  // commands
+    double share = 0;                  // how frequent it is next to the others
+    std::vector<std::pair<std::string, double>> creatures; // values of creatures that have it
+    std::string file;
+    int line = 0;
+};
+// A race and a layer together, such as [blend elf vampire].
+struct BlendKind {
+    std::string race, layer, title, text;
+    std::vector<std::pair<std::string, double>> gives; // on top of those of both
+    std::string file;
+    int line = 0;
 };
 
 // Lets other modules take part in talking, such as with marriage. What is decided, the host decides. A player is a
@@ -88,7 +113,7 @@ struct Village {
 
 // The "people" contract: villages have people with names, faces, jobs, personalities and moods, who can be talked to
 // and given things, and who like each player more or less. Games use [people], [job], [personality], [trait], [mood],
-// [race], [age] and [way], and the command "meet".
+// [race], [blend], [age] and [way], and the command "meet".
 class People {
 public:
     virtual ~People() = default;
@@ -120,6 +145,9 @@ public:
     virtual void setGone(const std::string& id, bool gone) = 0;
     // For the host: somebody who is not there now stands on the ground at this place, and goes home from there.
     virtual void appear(const std::string& id, const Vec3& ground) = 0;
+    // As the files have them.
+    [[nodiscard]] virtual std::vector<RaceKind> races() const = 0;
+    [[nodiscard]] virtual std::vector<BlendKind> blends() const = 0;
     [[nodiscard]] virtual bool isJob(const std::string& name) const = 0;
     // Of the villages that are known now, which are those where players were, the ids, and each of them.
     [[nodiscard]] virtual std::vector<std::string> villages() const = 0;

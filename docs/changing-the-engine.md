@@ -61,6 +61,7 @@ Each module has an `include` folder with its contract, which is what other modul
 | Buildings that are put up block by block | `engine/builders/src/builders_module.cpp` |
 | What people of villages do at work, and what a village has | `engine/labor/src/labor_module.cpp` |
 | Growing older, and birthdays | `engine/birthdays/src/birthdays_module.cpp` |
+| Races of players, and what goes on top of them | `engine/races/src/races_module.cpp` |
 | The map | `engine/map/src/map_module.cpp` |
 | Totems of villages, and raids | `engine/raids/src/raids_module.cpp` |
 | Bands who roam the land, for hire or against you | `engine/bands/src/bands_module.cpp` |
@@ -69,9 +70,11 @@ Each module has an `include` folder with its contract, which is what other modul
 | How creatures find their way | `findPath` in `engine/ai/src/ai_module.cpp`, and `nextPlace`, `haunt` and `squeeze` in `engine/project/src/project_module.cpp` |
 | Tamed creatures, golems and their parts | `engine/companions/src/companions_module.cpp` |
 | The guide book with goals and pages | `engine/guide/src/guide_module.cpp` |
-| Tools and weapons that players put together from parts | `engine/assembly/src/assembly_module.cpp` |
+| Tools, weapons and armor that players put together from parts | `engine/assembly/src/assembly_module.cpp` |
 | Bows, and arrows that fly and are picked up again | `engine/shooting/src/shooting_module.cpp` |
 | Improving and enchanting gear | `engine/workmanship/src/workmanship_module.cpp` |
+| Potions and poisons that players mix | `engine/alchemy/src/alchemy_module.cpp` |
+| What things are worth, and selling what players made | `engine/prices/src/prices_module.cpp` |
 | Dragons and others who sleep in a lair | `engine/lairs/src/lairs_module.cpp` |
 | Rare parts of the land | `engine/building/src/rares.hpp` |
 | Moves of bosses, and rites | `engine/bosses/src/bosses_module.cpp` |
@@ -84,6 +87,7 @@ Each module has an `include` folder with its contract, which is what other modul
 | Stations that work by themselves, power, and lines between them | `engine/processing/src/processing_module.cpp` |
 | Pistons, lifts and trains | `engine/motion/src/motion_module.cpp` |
 | Conveyors, and how wires hang between poles | `engine/belts/src/belts_module.cpp` |
+| Depots, funnels, arms, and presses that work on what lies on a belt | `engine/handling/src/handling_module.cpp` |
 | Traveling to other dimensions | `engine/travel/src/travel_module.cpp`, and `makeRegions` in `engine/blocks/src/landscapes.cpp` |
 | Shafts, cogwheels and what turns them | `engine/rotation/src/rotation_module.cpp` |
 | Vehicles and animals to ride | `engine/vehicles/src/vehicles_module.cpp` |
@@ -120,6 +124,7 @@ Each module has an `include` folder with its contract, which is what other modul
 | How thick thin walls are | `panelThick` in `engine/blocks/include/accursed/blocks/block_grid.hpp` |
 | How many thin walls a block gives | `panelsOfBlock` in `engine/project/src/project_module.cpp` |
 | How houses get thin walls | `makeThin` in `engine/building/src/makers.hpp` |
+| Houses planned from their stairs, with basements and beds | `makeHouse` in `engine/building/src/makers.hpp`, and `stillOpen` in `rooms.hpp` |
 | How far the player can dig and build | `buildReach` in `engine/project/src/project_module.cpp` |
 | What is in the bar of the engine's window, and what opens first | `Place` and `go` in `engine/editor/app/main.cpp` |
 | What the blank scene looks like | `showBlank` and `blankOrbit` in `engine/editor/src/viewport.cpp` |
@@ -239,7 +244,7 @@ Write a class based on `Module` that provides the same contract, such as `"rende
 - Only Xbox controllers and ones that work like them can be used. The game does not pause while the settings are open.
 - Only `.wav` files can be played, and walls do not make sounds quieter. There are no effects for sounds, such as an echo.
 - Feet and hands do not reach for stairs or handles.
-- When playing together, each computer moves its own player and is believed about that, so somebody with a changed program can cheat. Nothing is encrypted, and there is no voice.
+- When playing together, each computer moves its own player and is believed about that, so somebody with a changed program can cheat about where they stand. The host decides scene changes, blocks, panels, objects and shared values. When `[network]` leaves those settings out, guests may still change them, as games did before, and the host says which lines to add to lock that down. Nothing is encrypted, and there is no voice.
 - Values that objects change by themselves, with `each second`, are not the same for everybody who plays together.
 - Levels are loaded as a whole. Only worlds of blocks load a piece at a time.
 - There is no input for touch screens.

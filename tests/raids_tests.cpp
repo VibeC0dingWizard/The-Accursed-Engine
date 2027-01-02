@@ -175,8 +175,8 @@ int main() {
             }
         };
         CHECK(host->say("host") && guest->say("nickname Ann") && guest->say("join 127.0.0.1"));
-        run(2);
-        CHECK(guest.totem().holder == "day");
+        for (int i = 0; i < 1800 && (guest->value("network") != "guest" || host->project().everyone().size() < 2 || guest.totem().holder != "day"); ++i) run(1.0 / 60);
+        CHECK(guest.totem().holder == "day" && host->project().everyone().size() == 2);
         host->say("raid night");
         for (int i = 0; i < 30 && host->value("lost") == "0"; ++i) run(0.5);
         run(0.5);

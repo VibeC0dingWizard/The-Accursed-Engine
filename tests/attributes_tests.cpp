@@ -66,6 +66,27 @@ int main() {
         CHECK(game->say("attributes"));
         CHECK(game->kernel.get<Interface>().menu() != nullptr);
     });
+    test("a fall from high up runs commands, and higher jumpers fall further", [] {
+        const auto fall = [](double high, const std::string& commands) {
+            TestFolder files;
+            files.write("game.txt", "[value leaping]\n[value hurt]\n[value falls]\n[movement]\njumps = leaping\nsafe fall = 4\nwhen fallen = set hurt to fallen; add 1 falls\n")
+                .write("scenes/a.txt", "environment = 2D\n[object floor]\nposition = 0, -1\nsize = 60, 1\nbody = still\n[object hero]\ncontrols = player\nsize = 1, 1\nposition = 0, 0\n");
+            Playing game(files.folder);
+            game.run(2.5);
+            if (!commands.empty()) CHECK(game.say(commands));
+            // As fast upwards as it takes to get that high.
+            CHECK(game.say("push 0, " + std::to_string(std::sqrt(2 * 25 * high))));
+            game.run(4);
+            return std::pair{game.value("falls"), std::stod(game.value("hurt"))};
+        };
+        CHECK(fall(3, "").first == "0");
+        const auto far_ = fall(12, "");
+        CHECK(far_.first == "1" && far_.second > 7 && far_.second < 9);
+        CHECK(fall(12, "add 100 leaping").first == "0"); // that is four times as high
+        TestFolder wrong;
+        wrong.write("game.txt", "[movement]\nwhen fallen = explode\n").write("scenes/a.txt", flatScene);
+        CHECK(failsWith([&] { checkGame(wrong.folder); }, "explode"));
+    });
     test("walking and jumping follow them", [] {
         Game game;
         const double walked = game.walked(), jumped = game.jumped();

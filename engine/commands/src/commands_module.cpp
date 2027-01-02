@@ -71,6 +71,8 @@ public:
                 if (!one.empty()) check(one);
             }
         }});
+        // Another number each time it is read, for a chance that a value says.
+        addReader([this](const std::string& name, const Doer&) { return name == "dice" ? std::optional(std::to_string(std::uniform_int_distribution<int>(1, 100)(chance_))) : std::nullopt; });
         kernel.provide<Commands>(*this);
     }
 
@@ -176,7 +178,7 @@ public:
     }
 
 private:
-    std::mt19937 chance_{std::random_device{}()};
+    mutable std::mt19937 chance_{std::random_device{}()};
     struct Waiting {
         double left = 0;
         std::string line;

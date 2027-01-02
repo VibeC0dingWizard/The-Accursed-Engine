@@ -62,7 +62,7 @@ std::vector<std::string> pathOf(const std::string& text, char between = '/') {
 class GameplayModule final : public Module, public Gameplay, public GamePart {
 public:
     ModuleInfo info() const override {
-        return {"AI_accursed-gameplay", {0, 1}, {{"gameplay", {1, 7}}}, {{"world", {1, 0}}, {"input", {1, 0}}, {"commands", {1, 0}}, {"game parts", {1, 0}}, {"interface", {1, 4}}}};
+        return {"AI_accursed-gameplay", {0, 1}, {{"gameplay", {1, 8}}}, {{"world", {1, 0}}, {"input", {1, 0}}, {"commands", {1, 0}}, {"game parts", {1, 0}}, {"interface", {1, 4}}}};
     }
 
     void start(Kernel& kernel) override {
@@ -126,13 +126,23 @@ public:
         ItemKind made = base->second;
         made.name = item;
         made.counts.clear(); // no recipe takes it by accident
-        if (worker_ && !worker_(made)) return false;
+        if (const auto own = ownWorkers_.find(base->first); own != ownWorkers_.end()) {
+            if (!own->second(made)) return false;
+        } else if (worker_ && !worker_(made)) return false;
         ++workedKinds_;
         kinds_.items.emplace(item, std::move(made));
         return true;
     }
     void useWorker(std::function<bool(ItemKind& item)> worker) override {
         worker_ = std::move(worker);
+        forgetWorked();
+    }
+    void useWorkerOf(const std::string& base, std::function<bool(ItemKind& item)> worker) override {
+        if (worker) ownWorkers_[base] = std::move(worker);
+        else ownWorkers_.erase(base);
+        forgetWorked();
+    }
+    void forgetWorked() {
         workedKinds_ = 0;
         std::erase_if(kinds_.items, [](const auto& one) { return one.first.find(workedMark) != std::string::npos; });
     }
@@ -198,10 +208,46 @@ public:
         return std::all_of(kind.needs.begin(), kind.needs.end(), [&](const Amount& need) { return countFor(kind, need.item) >= need.count; });
     }
     [[nodiscard]] int countFor(const RecipeKind& kind, const std::string& item) const { return kind.exactly ? count(item) : countOf(item); }
+    // Whether every result still fits after the ingredients are taken. Otherwise crafting would use them up and lose the result.
+    [[nodiscard]] bool resultsFit(const RecipeKind& kind) const {
+        std::map<std::string, int> after = counts_;
+        const auto countIn = [&](const std::string& item) {
+            const auto found = after.find(item);
+            return found == after.end() ? 0 : found->second;
+        };
+        for (const auto& need : kind.needs) {
+            if (kind.exactly) {
+                after[need.item] -= need.count;
+                continue;
+            }
+            std::vector<std::string> all = fitting(need.item);
+            std::stable_sort(all.begin(), all.end(), [&](const std::string& a, const std::string& b) {
+                const double one = itemKind(a).rank, two = itemKind(b).rank;
+                return one != two ? one < two : countIn(a) > countIn(b);
+            });
+            int taken = 0;
+            for (const auto& one : all) {
+                const int n = std::min(need.count - taken, countIn(one));
+                after[one] -= n;
+                taken += n;
+            }
+        }
+        for (const auto& one : kind.makes) {
+            const std::string item = made(one.item);
+            const int before = countIn(item);
+            if (one.count > 0 && !itemKind(item).carried) return false;
+            const int now = before + one.count;
+            const int kept = std::min(now, std::max(itemKind(item).most, before));
+            if (kept < now) return false;
+            after[item] = kept;
+        }
+        return true;
+    }
     bool craft(const std::string& recipe) override {
         if (!canCraft(recipe)) return false;
         const RecipeKind kind = named(kinds_.recipes, recipe, "recipe");
         if (kind.seconds > 0 && work_) return work_->order(recipe, std::nullopt);
+        if (!resultsFit(kind)) return false;
         for (const auto& need : kind.needs) (void)(kind.exactly ? give(need.item, -need.count) : take(need.item, need.count));
         for (const auto& one : kind.makes) (void)give(made(one.item), one.count);
         if (!kind.whenMade.empty()) (void)commands_->run(kind.whenMade, doer());
@@ -717,13 +763,16 @@ private:
             if (object.empty() && change.object == "nearest") return; // nobody is near enough
             setValue(change.name, value(change.name, object) + change.number, object);
         }, checkValue});
-        commands_->add({"set", "set <value> to <number>: changes a value", [this](const std::string& rest, const Doer& who) {
-            const auto [name, number] = nameAndNumber(rest);
+        commands_->add({"set", "set <value> to <number>: changes a value. The number can also be another value, such as 'life of this'", [this](const std::string& rest, const Doer& who) {
+            const auto [name, wanted] = nameAndNumber(rest);
             const auto of = name.find(" of ");
-            setValue(name.substr(0, of), number, of == std::string::npos ? "" : objectNamed(name.substr(of + 4), who));
+            const auto number = numberIn(commands_->read(wanted, who).value_or(wanted));
+            if (!number) throw CommandError("'" + wanted + "' is no number here");
+            setValue(name.substr(0, of), *number, of == std::string::npos ? "" : objectNamed(name.substr(of + 4), who));
         }, [this](const std::string& rest) {
-            const std::string name = nameAndNumber(rest).first;
+            const auto [name, wanted] = nameAndNumber(rest);
             (void)valueKind(name.substr(0, name.find(" of ")));
+            if (!numberIn(wanted) && !commands_->read(wanted, {})) (void)valueKind(wanted.substr(0, wanted.find(" of ")));
         }});
         const auto checkItem = [this](const std::string& rest) { (void)itemKind(changeIn(rest, "give 1 key").name); };
         commands_->add({"give", "give <number> <item>: the player gets it", [this](const std::string& rest, const Doer&) {
@@ -813,11 +862,11 @@ private:
         });
     }
 
-    static std::pair<std::string, double> nameAndNumber(const std::string& rest) {
+    static std::pair<std::string, std::string> nameAndNumber(const std::string& rest) {
         const auto to = rest.rfind(" to ");
-        const auto number = numberIn(to == std::string::npos ? "" : trimmed(rest.substr(to + 4)));
-        if (!number) throw CommandError("This needs a value and a number, such as 'set coins to 3'");
-        return {trimmed(rest.substr(0, to)), *number};
+        const std::string number = to == std::string::npos ? "" : trimmed(rest.substr(to + 4));
+        if (number.empty()) throw CommandError("This needs a value and a number, such as 'set coins to 3'");
+        return {trimmed(rest.substr(0, to)), number};
     }
 
     void talk(const std::string& name, const Doer& who) {
@@ -1081,6 +1130,7 @@ private:
     mutable Kinds kinds_; // worked items are added when somebody asks for them
     mutable int workedKinds_ = 0;
     std::function<bool(ItemKind& item)> worker_;
+    std::map<std::string, std::function<bool(ItemKind& item)>> ownWorkers_; // by the base
     std::map<std::string, double> values_;                            // those that were changed
     std::map<std::pair<std::string, std::string>, double> own_;       // of objects, by object and value
     std::map<std::string, int> counts_;

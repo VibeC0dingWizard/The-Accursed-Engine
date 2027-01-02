@@ -4,6 +4,7 @@
 // Changes how a body looks without changing the body: other colors, paint on its skin, and things that it wears.
 
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -21,6 +22,9 @@ struct Recolor {
 
 // A part of worn with the name of a part of the body is painted over that one, where it has paint. All others are
 // added, and go along with the part they are attached to. scale is that of the body.
-[[nodiscard]] Model dressed(Model body, const std::vector<std::shared_ptr<const Model>>& worn, const std::vector<Recolor>& colors, double scale = 1);
+// The parts of 'shapes' are the body's own, with the clothes over them: they look like whatever is in front of the body
+// where they are. What has the color 'bare' does not show on them. They keep the clothes when more is worn later.
+[[nodiscard]] Model dressed(Model body, const std::vector<std::shared_ptr<const Model>>& worn, const std::vector<Recolor>& colors, double scale = 1,
+                            const std::vector<std::shared_ptr<const Model>>& shapes = {}, const std::optional<Color>& bare = std::nullopt);
 
 } // namespace accursed

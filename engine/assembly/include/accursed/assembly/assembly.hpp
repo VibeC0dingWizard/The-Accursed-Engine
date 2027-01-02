@@ -1,7 +1,7 @@
 // Made by AI
 #pragma once
 
-// Tools and weapons that players put together from parts, such as a blade, a guard, a grip and a pommel.
+// Tools, weapons and armor that players put together from parts, such as a blade, a guard, a grip and a pommel.
 // Each part has its own material, quality and enchantments, and all of them work together in the finished thing.
 
 #include <array>
@@ -61,8 +61,15 @@ public:
     [[nodiscard]] virtual std::vector<std::string> assemblies() const = 0;
     // Where the things are worn that a component can be in, and how much of the strength of an enchantment it takes.
     [[nodiscard]] virtual std::vector<std::string> slotsOf(const std::string& component) const = 0;
+    // Whether it goes into something that hits or digs, and not only into armor.
+    [[nodiscard]] virtual bool strikes(const std::string& component) const = 0;
     // How it looks, or nothing when it is not made of parts.
     [[nodiscard]] virtual std::vector<LookPart> look(const std::string& item) const = 0;
+    // What a component looks like on somebody who wears it: the name of a [worn], or empty. And the color of a part.
+    [[nodiscard]] virtual std::string wornOf(const std::string& component) const = 0;
+    [[nodiscard]] virtual Color colorOf(const MadePart& part) const = 0;
+    // The items that a part was made of, with those of its ornaments.
+    [[nodiscard]] virtual std::vector<Amount> costOf(const MadePart& part) const = 0;
     [[nodiscard]] virtual double magicOf(const std::string& component) const = 0;
     // The enchantments of all parts together. The same one on another part adds only a share of its strength.
     [[nodiscard]] virtual std::vector<MadePart::Enchantment> together(const MadeThing& thing) const = 0;

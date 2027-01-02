@@ -103,6 +103,7 @@ struct MagicKind {
     std::string pages = "0";                      // in the grimoire, a number or a value
     std::string bookPower = "0", handPower = "0"; // percent stronger from a page or a scroll, and by hand
     std::string savesHealth = "0", savesItems = "0"; // percent less health for a spell, and percent chance that an item for it is not used up
+    std::string criticalChance = "0", criticalDamage = "0", pierces = "0"; // percent of hits that are critical, how much more those do, and how much of what a creature resists does not count
     std::string castsFaster = "0", waitsLess = "0";  // percent faster casting, and percent less time until it can be cast again
     std::vector<Cost> writing;                    // items for a scroll with a spell of the player's own. Without any, those are cast by hand
     std::string bothHands = "1";                  // above 0 when the player can cast with both hands at once

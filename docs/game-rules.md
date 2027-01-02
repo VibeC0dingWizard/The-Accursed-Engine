@@ -18,6 +18,7 @@ when touched = effect sparks; wait 2; restart
 - `if ...:` only does the rest of the line when it is so. Use `=`, `!=`, `<`, `<=`, `>` and `>=`, and `and` when more than one thing has to be so. With `or`, one of the parts is enough: `a = 1 and b = 1 or c = 1`.
 - `wait 2` does the rest of the line two seconds later.
 - `by chance give 1 gem | give 1 coin | ` does one of these. Each is as likely as the others, and nothing between two `|` is a chance of nothing.
+- `dice` is another number from 1 to 100 each time, so `if dice <= luck: give 1 gem` has a chance of as many percent as the value `luck` says.
 - `{coins}` in a text shows a value.
 
 Press F1 in a game and type `help` for all of them. These are the ones every game has:
@@ -32,6 +33,7 @@ Press F1 in a game and type `help` for all of them. These are the ones every gam
 | `zoom <steps>` | Brings the camera closer. Past the closest is first person |
 | `push <x>, <y>, <z>` | Throws the player that way, in meters per second |
 | `shake <object> <speed>` | The soft parts of a model get a blow from the side of the player, in meters per second. The object can also be `this`, which is what was touched, or `player` |
+| `throw <object> <speed>` | Throws it away from the player, in meters per second. The object can be `this`, and the speed can be a value, such as `throw this knockback` |
 | `play <sound>`, `animate <object> <animation>` | Plays a sound or an animation |
 | `pause`, `go on` | Stops everything, and goes on again |
 
@@ -59,7 +61,7 @@ when least = restart
 | `each second` | How much it changes by itself |
 | `resets` | `yes` to start again with every scene |
 
-`add 1 coins`, `add -1 hearts` and `set coins to 0` change them. The number can be another value, or a few together: `add -damage-strength hearts to this`. Every object also has its own: `add -1 hearts to wolf`, or `to nearest`, `to this` and `to player`. A condition can ask for `hearts of wolf`.
+`add 1 coins`, `add -1 hearts` and `set coins to 0` change them. `set` can also copy a value, such as `set wounds to hearts of this`. The number can be another value, or a few together: `add -damage-strength hearts to this`. Every object also has its own: `add -1 hearts to wolf`, or `to nearest`, `to this` and `to player`. A condition can ask for `hearts of wolf`.
 
 Numbers can also be multiplied and divided: `add -0.25*hunger_rate/100 hunger`. There are no spaces inside such a number. Dividing by 0 gives 0.
 
@@ -91,7 +93,21 @@ jumps = leaping
 | `unit` | Comes after the number |
 | `shows` | A text for a number that is no value of its own. Without it, the name of the attribute is the name of its value. One that starts at 0 is shown with a `+` |
 
-`[movement]` holds values with percent that players walk faster, and that their jumps leave the ground faster. `[magic]`, `[school]`, `[pool]` and `[digging]` have settings for the others.
+`[movement]` holds values with percent that players walk faster, and that their jumps leave the ground faster. `quicker` in `[fighting]` is one for attacks that follow each other faster, and `faster` and `trains faster` in `[leveling]` are for more experience and for skills that grow faster. `[magic]`, `[school]`, `[pool]` and `[digging]` have settings for the others.
+
+Falls hurt when `[movement]` says so. `when fallen` has commands for landing after a fall from more than `safe fall` meters (`5`), and `fallen` is how many meters it was more than that. Who jumps higher can also fall from higher up, and water makes a fall softer:
+
+```
+[movement]
+jumps = leaping
+safe fall = 5
+when fallen = use ability land hard
+
+[value hurt]
+
+[ability land hard]
+do = set hurt to fallen; add -5*hurt health
+```
 
 | Section | Settings | Commands |
 | --- | --- | --- |
@@ -258,6 +274,8 @@ A **pool** is a value that comes back by itself. Using it trains its skill, and 
 | `more`, `faster` | Values that add to what fits in it, and percent to how quickly it comes back. Perks can change them | None |
 
 In `[magic]`, four more settings take a number or a value, in percent: `saves health` makes spells cost less health, `saves items` is the chance that an item for a spell is not used up, `casts faster` is about `cast time`, and `waits less` about `wait`.
+
+Three more are for what spells do to creatures: `critical chance` is how many percent of the hits are critical, `critical damage` how many percent more those do, and `pierces` how much of what a creature `resists` does not count.
 
 | `[school]` | What it does | When left out |
 | --- | --- | --- |
@@ -953,6 +971,7 @@ The first one who gets on steers, with the keys for walking. Up and down go fast
 | `rider` | The animation of riders, such as `sit` or `ride` | `sit`, or `ride` on an animal |
 | `item` | What it is as an item, for `launch` and `pack up` | It cannot be taken along |
 | `fuel` | What it burns: seconds and items, such as `60 coal, 240 oil`. It is taken from the one who steers | It needs nothing |
+| `faster` | For animals: a value with percent that they are faster with this rider | |
 | `throws off` | For animals: how often a wild one throws its rider off, from 0 to 1 | `0` |
 | `when on`, `when tamed`, `when thrown` | Commands for the rider | Nothing |
 
@@ -1017,9 +1036,71 @@ A `[conveyor]` is a block that carries who stands on it towards its front, `spee
 
 - Conveyors one after the other are one belt. It takes things from the station or chest behind its start, and puts them into the one in front of its end. One that comes from the side puts its things onto the other.
 - A chest gives everything, and a station that works gives only what it made. A station only takes what its recipes need, so other things wait on the belt.
-- When there is no room at the end, the belt fills up and waits. Nothing gets lost.
+- When there is no room at the end, the belt fills up and waits. Nothing gets lost. What lies on a conveyor that somebody takes away is for them.
 - A guest sees no things on belts for now, only what is in the chests.
 - `things on conveyors` is how many there are.
+
+### Depots, funnels, presses and arms
+
+```
+[block depot]
+when used = handle
+
+[depot depot]
+holds = 16
+
+[block funnel]
+when used = handle
+faces builder = yes
+
+[handler funnel]
+is = funnel
+moves = out
+other way = funnel in
+
+[station press]
+
+[handler press]
+is = press
+head = 0.5, 0.2, 0.5
+
+[block arm]
+when used = handle
+
+[handler arm]
+is = arm
+reaches = 4
+```
+
+A `[depot]` is a block where things lie still, up to `holds` of them (16 when left out). `high` is the same as for a conveyor. Conveyors put things down on it, and only funnels, arms and people take them away.
+
+A `[handler]` works with what lies on conveyors and depots. The command `handle` opens the menu of a funnel, an arm or a depot, in the `when used` of its block.
+
+| `is` | What it does |
+|------|--------------|
+| `funnel` | Moves things between the chest or station behind it and the conveyor or depot in front of it, below it, or below the place in front of it. Without one of those, `moves = out` goes right into a chest in front of it |
+| `press` | A `[station]` with the same name that works on what comes by two blocks below it, with air between them. What it makes goes on along the belt. This is for deployers, saws and mixers too |
+| `arm` | Takes things from some places that it reaches and puts them into others. Players say in its menu which ones |
+
+| `[handler]` | What it does | When left out |
+|-------------|--------------|---------------|
+| `moves` | Of a funnel: `out` of the chest, or `in` to it | `out` |
+| `other way` | The block of a funnel for the other way. Its menu changes one into the other | None |
+| `seconds` | For each thing that a funnel puts out, or for each reach of an arm. For a press, how long a recipe takes that has no `seconds` itself | 0.4, 0.6 and 2 |
+| `reaches` | Of an arm, in meters, up to 8 | 4 |
+| `chooses` | `no` for a funnel or an arm that always moves everything | `yes` |
+| `turns` | Only works while its `[turning]` turns, and as fast as that does | `no` |
+| `stops with signal` | Stands still while its `[machine]` has a signal | `no` |
+| `head` | The size of what goes down from a press to the thing below it | Nothing is shown |
+| `head turns` | It stays down and turns around, such as a whisk | `no` |
+| `color`, `second color` | Of the head, or of the two halves of an arm | Gray and brass |
+
+- On a conveyor, a press takes one thing at a time, and what else a recipe needs comes from the chests that touch the press. On a depot, it takes as many as the recipe needs.
+- A thing only stops below a press when that has everything else it needs. All other things go by.
+- When more than one recipe fits, it does the one that needs the most different things. Players choose another one with "Go on by itself" in its menu, and then it does only that.
+- With `power` or turning, a press works as fast as its station does. A recipe without `seconds` needs `seconds` in the `[handler]`, and everything for it has to lie below the press.
+- Recipes one after the other, each with a thing that is not finished yet, make a whole line: `1 plate, 1 gear` gives a `half motor`, and the next deployer makes a `motor` of that.
+- A guest sees no things on depots and no moving heads for now, and can use all of the menus.
 
 ### Another body for a while
 
@@ -1142,6 +1223,7 @@ bad = I do not get it.
 | `beds` | The blocks that are beds. People live near one, and those who share a house share a family name | None |
 | `for each bed`, `least`, `most` | How many there are | `0.7`, `4`, `16` |
 | `never`, `women never`, `men never` | Looks they do not have. Without choices after the name, it is all but the first one | All looks |
+| `women wear`, `men wear` | Looks that only grown-ups have, on top of their others, such as `figure: Small, Medium`. Each one keeps theirs. Children never have them, and nobody else changes, also in older worlds | None |
 | `usually` | How many have the first choice of a look | As many as each other choice |
 | `old` | Looks of those over 60 | |
 | `later`, `later since version` | Looks, written as in `never`, that nobody has in land from before that `version` of the `[landscape]`. A name without choices is a whole new look. So everybody in older worlds stays as they were | None |
@@ -1156,6 +1238,49 @@ bad = I do not get it.
 `[job]`, `[personality]` and `[trait]` can have `title`, `share` (how frequent it is), `likes` and `dislikes` (items or groups), `says`, `wears`, `mood`, `pace`, and `wins` and `loses`, which change how many hearts a good or a bad talk counts. A `[job]` also has `places`, the blocks in the village that make it more likely, `most` in one village, and `trade` with `trade title`. A `[mood]` has `from`, the mood at which it begins, from -100 to 100.
 
 `[race elf]` can have all of what those have in common, an `object` for its grown-ups, such as a smaller one, and `shown = no` for the one that need not be mentioned. When there is any, everybody has one: most houses of a village have the same, by `same race` of `[people]` (`0.7`), and children have that of a parent. With `villages = 0.1`, one of ten villages has only people of that race, in land from `since version` on, and `share = 0` keeps them out of all others. `nights = yes` lets them sleep by day and be up at night.
+
+#### Races for players, and layers on top of them
+
+A `[race]` with `players = yes` can be chosen by players too, on a page of its own in [the menu for looks](#what-the-player-looks-like). One with `layer = yes` goes on top of another race instead, such as vampire, so an elf and a dwarf can both be one. A `[blend]` says what is special about the two together.
+
+```
+[race elf]
+players = yes
+text = Light feet and a deep well of magic
+wears = ears: Pointed; hair: Long, Braids
+marks = ears
+players wear = height: Tall
+gives = 30 mana pool, 8 swiftness, -10 toughness
+when chosen = learn wood step
+when left = forget spell wood step
+
+[race vampire]
+layer = yes
+players when = bitten >= 1
+wears = skin: Pale; eyes: Red
+marks = skin, eyes
+gives = 15 shadow resist
+
+[blend elf vampire]
+title = Night elf
+gives = 20 mana pool
+says = I had forever before. Now I have forever, and no mornings.
+```
+
+| `[race]` | What it does | Without it |
+| --- | --- | --- |
+| `players` | Players can choose it. The first one in the files is what they are without choosing | `no` |
+| `gives` | Numbers and values that a player has more or less of, for as long as it lasts | Nothing |
+| `marks` | Each look of `wears` that makes them who they are. A layer does not change it, and players get the first choice | None |
+| `players wear` | More looks that players begin with. They can change these, and the marks as well | None |
+| `when chosen`, `when left` | Commands for the player | Nothing |
+| `layer`, `layer since version` | It goes on top of another race. Villages of such a race, see `villages`, also have a race below it, in land from that version on | `no`, `0` |
+| `players when` | A condition for a layer. A player has it for as long as this is so | Players never have it |
+| `creatures` | Values that a creature with this race has more or less of, such as `20 life` | None |
+
+`since version` also keeps a race with a `share` out of older land. A `[blend]` can have `title`, `text`, `gives`, `wears`, `says`, `likes`, `dislikes`, `pace` and `mood`. An `[object]` with `races = yes` gets a race as well, as often as villagers do, with its marks over the `looks` of that object. So there are also undead dwarves.
+
+`choose race elf` is a command, `{race}` is the name of the race, `{race title}` is what people call it, such as `Night elf`, and `{layer vampire}` is `yes` or `no`.
 
 `[age 60]` is for everybody from that age on, until the next one. Its `wears` go over the looks that they were born with, and it can have `pace`, `says` and `holds main hand`. With `stops working = 0.5` and `works as = retired`, half of them get that `[job]` instead of their own.
 
@@ -2099,7 +2224,7 @@ strength = 60
 - `gives` adds the strength to values while it is worn. `each = -1` takes it away instead. `known = yes` is for one that everybody knows.
 - `when hit` happens when the weapon hits something, which is `this`. The value in `power` is the strength meanwhile. Write the command `weapon enchantments` in the `when hit` of creatures, or in an ability that they use, after the damage.
 - Each hit takes `uses` from the charge of a weapon, and less with more skill. A gem charges it again.
-- `when enchanted`, `when unmade` and `when recharged` are commands. `two when` allows two enchantments on one thing.
+- `when enchanted`, `when unmade` and `when recharged` are commands. `when unmade known` happens instead of `when unmade` when it had nothing new to teach. `two when` allows two enchantments on one thing.
 
 `enchanting` opens the menu, and `learn enchantment flames` teaches one. `{charge of main hand}` and `{knows enchantment flames}` tell more.
 
@@ -2226,7 +2351,7 @@ A `[page]` is under the tab `tab`, and in the categories of `in`, with a `/` bet
 
 An object can be a flat picture with `picture = cat.png`, from the folder `pictures`. When the picture has more than one frame next to each other, `frames = 4` cuts it up and plays them. `walk frames = 2, 5` uses the second to the fifth while walking, and `stand frames` and `jump frames` work the same. In 3D, `faces camera = yes` turns it to whoever looks.
 
-## Tools and weapons made of parts
+## Tools, weapons and armor made of parts
 
 Players can make each part of a weapon or tool by itself, from a material of their choice, and then put the parts together. What comes out does all that its parts do.
 
@@ -2294,6 +2419,8 @@ model = parts/set_gem
 | `beyond` | After the last one, another step for each so much more skill | No more steps |
 | `hits`, `by` | Percent for each step: the damage of blades and heads, and everything else | `10`, `10` |
 | `power` | A `[value]` that has the `strength` during `when hit` | None |
+| `protects` | The `[value]` that armor made of parts gives | No armor of parts |
+| `protects by hits` | What a `[stuff]` without `protects` protects, for each of its `hits` | `0` |
 | `again` | How much the same enchantment counts on a second part, and again on a third | `0.5` |
 | `mending station` | Where parts are worked over, mended and honed | Anywhere |
 | `honed after`, `hone`, `hones` | Hits or blocks until something can be honed, percent for each time, and how many times | Never, `5`, `5` |
@@ -2305,6 +2432,9 @@ model = parts/set_gem
 | `kind` | One word or more, for the `kinds` of the parts | Has to be there |
 | `station`, `skill` | What working with it needs | Nothing |
 | `hits`, `level`, `times`, `lasts` | Of a blade or a head: damage, how hard it digs, how much faster, and for how many blocks. Without `hits` nothing that hits can be made of it, and without a `level` nothing that digs | `0`, `0`, `1`, `0` |
+| `protects` | Of the plates of armor made of it. Nothing that protects can be made of a material with `0` | `hits` times `protects by hits` |
+| `protects as chest` | The same in that place | `protects` |
+| `when made` | Commands for each part of it that a player makes or makes better | Nothing |
 | `bonus` | How many times as much the other parts help when they are made of it | `1` |
 | `weight` | Of each | `1` |
 | `gives`, `gives as grip` | Values, in any part, or something else in the place with that name. The name of an ornament works too | Nothing |
@@ -2318,6 +2448,10 @@ model = parts/set_gem
 | `place` | Which of the `parts` of an `[assembly]` it is | Has to be there |
 | `kinds`, `needs` | The kinds of material, and how many of it. With 2 or more, players can mix two materials, and get the average | Has to be there, `1` |
 | `hits`, `digs`, `times`, `lasts` | For blades and heads: how many times the damage of the material, tools that it is, and how many times as fast and lasting | `0`, nothing, `1`, `1` |
+| `protects`, `protects by` | For armor: how many times the protection of the material, and percent for the whole thing | `0`, `0` |
+| `weighs` | How many times the weight of its material | `1` |
+| `of its material` | How much of the `gives` of its material it has | `1` |
+| `worn` | The name of a `[worn]`: how this part looks on whoever wears it. Gray in its model becomes the color of the material | Nothing |
 | `hits by`, `digs by`, `lasts by`, `quicker` | Percent for the whole thing | `0` |
 | `reaches` | Meters | `0` |
 | `gives`, `when hit`, `strength`, `text` | As above | Nothing |
@@ -2341,6 +2475,8 @@ model = parts/set_gem
 - An ornament is no item. Players choose *Decorate a part* at its station. A part can have one of each kind, and gives the materials back when they are taken off. What a gem or a rune does as an ornament is in its `[stuff]`, such as `gives as set_gem = 2 luck`.
 - `makes = 8` in an `[assembly]` gives so many at once, such as arrows. Only so many together come apart again, and they cannot be worked over or honed.
 - The first of the `parts` gives
+- Armor is the same with a `[gear]` for the body, the head or the off hand, and plates that protect instead of blades that hit. It can be worked over where it is put together. Enchantments with a `when hit` only go on parts of what hits.
+- `group = Armor` in an `[assembly]` puts its parts under that name in the list of parts.
 - The first of the `parts` gives the thing its name, and cannot be missing. More than one part can dig, so a pick can have an axe at its back.
 - `assembling workbench` opens the menu of that station, for `when used` of its block. Everything is in it: making parts, putting together, taking apart, working over, mending and honing.
 - `weapon parts` does the `when hit` of all parts, so put it into the `when hit` of creatures, such as `when hit = add -damage life to this; weapon parts; weapon enchantments`.
@@ -2348,6 +2484,116 @@ model = parts/set_gem
 - Tools made of parts get blunt instead of breaking.
 - `made worked_sword` is how many a player carries, whatever they are made of, for goals and rules. `item in main hand` is `worked_sword` as well.
 - Items such as `curved_blade~steel.2` can be in recipes and chests: a part, its material and its quality. Two materials are `bronze+steel`, in the order of the alphabet. A whole weapon is `worked_sword~curved_blade.steel.2~plain_grip.board.0`, with its parts in the order of `parts`. Ornaments come after the quality, in the order of the alphabet: `round_pommel~gold.1.set_gem@ruby`.
+
+## Alchemy
+
+Players find out what plants and other things can do, and mix potions and poisons of their own. What two ingredients share goes into the bottle.
+
+```
+[alchemy]
+station = cauldron
+quality = alchemy
+power = brew_power
+potion = mixed_potion
+poison = mixed_poison
+needs = 1 glass_pane
+hits = 3
+
+[brew healing]
+title = Healing
+text = Gives {} health
+adds = health
+strength = 45
+
+[brew might]
+title = Might
+text = {} more damage
+gives = might
+strength = 5
+seconds = 60
+most = 50
+
+[brew venom]
+title = Venom
+text = Poisons for {}
+when hit = add -brew_power life to this
+strength = 4
+
+[ingredient daisy]
+brews = healing, might
+```
+
+| `[alchemy]` | What it does | If left out |
+| --- | --- | --- |
+| `station` | Where players mix | Anywhere |
+| `quality` | A sum. It chooses one of the [qualities of food](#food), which says how much stronger it gets | A plain one |
+| `luck` | How much better or worse the quality can turn out by chance | `0` |
+| `power` | A `[value]` that has the strength during `does` and `when hit` | None |
+| `potion`, `poison` | The items that come out. Their names get longer, such as `mixed_potion~fine~healing:60` | Has to be there |
+| `needs` | What each mix takes besides, such as a bottle | Nothing |
+| `hits`, `makes`, `tastes` | Sums: how many hits a poison lasts, how many come out of a mix, and how many effects tasting shows | `3`, `1`, `1` |
+| `when mixed`, `when failed`, `when tasted` | Commands | Nothing |
+
+| `[brew]`, something that a potion can do | What it does | If left out |
+| --- | --- | --- |
+| `title`, `text` | For players. `{}` is the strength | Its name, nothing |
+| `adds` | A value that gets that much more right away | |
+| `gives`, `seconds` | A value that is higher for so long | |
+| `does` | Commands | |
+| `when hit` | Makes it a poison: commands for what the weapon hits | |
+| `strength` | Of a plain one | `10` |
+| `stronger` | A value: how many percent stronger this player makes it | None |
+| `most` | The most that all potions together add to the value of `gives` | No limit |
+
+An `[ingredient]` has the name of an item, and up to four `brews`.
+
+- `alchemy` opens the menu, for `when used` of a block. `mix herb, daisy`, `taste herb`, `drink mixed_potion~fine~healing:60` and `coat <poison>` do one thing.
+- `weapon poison` does what the poison on the weapon does to `this`, and takes one of its hits. It goes next to `weapon enchantments`.
+- `brew might 30 120` gives the player an effect with a strength of 30 for 120 seconds. It counts for the same limit, so that an item with a recipe of its own cannot go past it.
+- `{brew might}` is how much of it the player has, and `{poison hits}` how many hits are left.
+
+## Prices
+
+Without this, each trade is a `[recipe]` with coins in it. With `[prices]`, the game knows what anything is worth, and traders buy and sell what players made: it follows the materials, and the strength and time of everything that it does.
+
+```
+[prices]
+coins = coins
+haggle = haggle
+bargain = bargain
+purse = 500+trading*15
+market purse = 1500+trading*30
+
+[worth iron]
+coins = 7.5
+
+[worth bleeding]
+coins = 1.5
+
+[offer iron_sword~1~flames:5~x40]
+when = trading >= 20
+```
+
+| `[prices]` | What it does | If left out |
+| --- | --- | --- |
+| `coins` | The value that is money | Has to be there |
+| `asks`, `pays` | What traders ask and pay, times what it is worth. They always ask more than they pay | `1.8`, `0.55` |
+| `haggle`, `bargain` | Values: percent more when selling, and percent less when buying | None |
+| `most more`, `most less` | The most percent that these can do | `40`, `20` |
+| `purse`, `market purse` | Sums: what traders spend each day on things that players made, and on what `earn` is about | No limit |
+| `craft`, `quality` | Something made is worth this much more than what went into it, and percent more for each step of a part | `1.05`, `12` |
+| `plain` | How much of what a plain thing made of parts can do counts. Better work and enchantments count in full | `0.3` |
+| `full`, `point` | A usual enchantment is worth `full`. So one point of the value that it gives is worth `full` divided by its strength. Any other value is worth `point` | `90`, `4` |
+| `hits` | One damage | `1.6` |
+| `growth` | More than `1` makes strong effects dearer, and weak ones cheaper | `1.15` |
+| `blows`, `forever`, `pace` | How effects with each hit, and those with a time, are compared with the ones that stay | `10`, `300`, `0.5` |
+| `also buys` | Other items that traders buy like gear | Nothing |
+| `when sold`, `when bought` | Commands | Nothing |
+
+- `[worth name]` with `coins` says it for one thing: an item, one point of a value, one of the strength of an enchantment, or one time of a status. Without it, an item is worth what its recipe needs, and everything new gets a price of its own.
+- `selling` and `buying` open the menus, and `sell <item>` sells one. Each `[offer]` is something that traders have, and its price comes from the same sums.
+- `earn 20 coins` and `pay 20 coins` are for recipes that trade: with haggling, and out of the purse of the market. Such a recipe needs `when = market purse >= 1`.
+- `{worth of iron}`, `{price of iron}`, `{offer for iron}`, `{purse}` and `{market purse}` tell the numbers.
 
 ## Bows and arrows
 
@@ -2374,6 +2620,7 @@ when shot = train 3 fighting
 | --- | --- | --- |
 | `ammo` | One item or more, and the first that the player has is taken. What is worn goes before the rest, so a slot can be a quiver | Has to be there |
 | `speed` | Meters per second | `30` |
+| `faster` | A value with percent that it flies faster | |
 | `when shot` | Commands | Nothing |
 
 - When it hits a creature, the `when hit` of that creature runs, with the damage of both together. `weapon parts` and `weapon enchantments` work for the arrow and for the bow.
@@ -2441,6 +2688,9 @@ choice 2 = Wide hat: looks/wide hat
 - A choice can have models, with a comma between them. A choice without any leaves the body as it is.
 - In such a model, a part with the name of a part of the body is only there to hold on to. When it has a skin, that is painted over the body, and clear pixels change nothing. All other parts are worn: `attached to = head` lets them move along with the head.
 - `sizes = Broad 1.15 1 1.1, Short 0.95 0.9 0.95` instead has how wide, tall and deep the whole body is, with everything it wears. The feet stay on the ground, and what the player bumps into stays the same.
+- `under clothes = yes` is for shapes of the body itself, such as a chest or a belly. Their models have a smooth part `attached to = torso` that comes out of the front. Whatever is in front of the body there goes over it, with its pattern: shirts, aprons and armor. `never shows = skin` leaves out the color of `[look skin]`, so that a hole in a shirt does not show there.
+- `only with = gender: Woman` is for a look that is only there with one of those choices of another one. Otherwise it is not in the menu, and nothing of it shows.
+- `usual = Medium` is the choice of whoever has not chosen, when that is not the first one. `players only = yes` keeps players from changing it for somebody else.
 - `page = Head` puts a look under a tab with that name. The tabs are there from two pages on.
 - `own colors = yes` in `[looks]` adds a tab where players mix a color from red, green and blue for each look that `replaces` one. It is saved as `#E0A478`, and `wear skin: #E0A478` works too.
 - Looks are painted in the order of the file, so marks on the skin should come before the shirt.
@@ -3031,12 +3281,27 @@ chance = 0.6
 | `roof stairs`, `ridge` | For a building: a steep roof made of these stairs, with this block along the top | A roof of `roof` |
 | `corners`, `foundation` | For a building: the blocks at its corners, and those below its floor | Its wall |
 | `thin walls since version` | For a building: its walls are two [thin walls](#thin-walls) with room between them, in the parts of a world that have at least this `version` of the `[landscape]` | Whole blocks |
+| `planned since version` | For a building, in the parts of a world that have at least this `version` of the `[landscape]`: it is [planned from its stairs](#planned-houses) | Older houses, where stairs only fit in wide ones |
+| `basement from` | Of a planned building: how many blocks long its longest side is at least when it has a basement | No basements |
+| `bed` | Of a planned building: at least one of these is in it, such as `bed head > bed foot` | None |
 | `inside`, `beams` | Of such walls: what one sees in the rooms, and a row outside at each floor that stands out from the wall, as the corners do then | The wall, and none |
 | `door`, `secret door` | For a building: two of this block above each other. The secret one closes a hidden room, with one of its `treasure` | An opening, and no hidden rooms |
 | `hidden rooms` | The chance that a wide enough building has one | `0.3` with a `secret door` |
 | `entrance` | `yes` puts a gate of stone where the stairs of a dungeon come out, with `pillar`, `lamp`, `roof stairs`, and a `sign` next to it | `no` |
 | `rooms` | At most, for a dungeon | `10` |
 | `depth` | From the surface to the floor of the highest rooms, for a dungeon | `16` |
+
+#### Planned houses
+
+With `planned since version`, a `[building]` keeps to these rules:
+
+- Its stairs go along the wall across from the door, one flight above the other. There is a free place before the first step and after the last one, three free blocks above each step, and a free way next to them. In a large house they are in a hall of their own.
+- Each room is at least 3 blocks wide both ways, and so is a hidden one.
+- One can always walk from the door to every room and to what stands along the walls. Furniture that would block the way is left out.
+- With `bed`, there is one in each room with a `[room]` that has it in its `furniture`, or somewhere else if there is no such room.
+- With `basement from = 11`, houses of 11 blocks or more have a basement of their `foundation`, with stairs down to it. What is in it is a `[room]` with `level = basement`.
+
+A planned building with more than one floor or a basement needs a `biggest` of 9 or more, and is at least 9 blocks wide. With `floors = 1` and no basement, it has no stairs.
 
 **Of what there is around it.** With `local = rock, wood`, a `[building]` or `[village]` changes its blocks that are a [style](#styles-bricks-of-any-rock) of a substance in these groups into the same style of what is found there: the rock below it, and the wood of the trees of that biome. Where nothing grows, walls and floors that would be of wood are of rock. `local since version = 4` leaves the parts of saved worlds as they are where players were before the `[landscape]` had that `version`.
 
@@ -3059,7 +3324,7 @@ themes = study, kitchen, bedroom
 
 | `[room]` | What it does | If left out |
 |---|---|---|
-| `level` | `ground`, `upstairs` or `hidden`, for buildings. `any` is all but hidden | `any` |
+| `level` | `ground`, `upstairs`, `basement` or `hidden`, for buildings. `any` is all but the last two | `any` |
 | `furniture`, `pieces` | Along the walls, with its front to the room. How many there are | None, what suits the size |
 | `middle`, `around` | One of these in the middle, with one of those on each side of it | None |
 | `on walls`, `on walls chance` | Hangs on the walls | None, `0.14` |
@@ -3262,15 +3527,26 @@ save new scenes = yes
 
 ## Playing together
 
-`play together` is a command that opens a menu, to let others join, to find a game on the same network, or to open another window on this computer. `host`, `join 192.168.1.20`, `open window`, `leave game`, `nickname Ann` and `chat hello` are commands too. `chat` alone opens a box to type in, which is nice for an `[ability]` with a key. A game with `[network]` also has "Play together" in its main menu. The first time you host, Windows asks whether the game may use the network.
+`play together` is a command that opens a menu, to let others join, to find a game on the same network, or to open another window on this computer. `host`, `join 192.168.1.20`, `open window`, `leave game`, `nickname Ann` and `chat hello` are commands too. The host can send a guest away with `kick Ann`. `chat` alone opens a box to type in, which is nice for an `[ability]` with a key. A game with `[network]` also has "Play together" in its main menu. The first time you host for others on the network, Windows asks whether the game may use the network.
 
 ```
 [network]
 players = 4
 shared = coins
+reach = network
+password = cave
+guests may go = yes
+guests may build = yes
+guests may make = yes
+guests may change = coins
+guests may store = yes
 ```
 
 One computer is the host, and moves the NPCs. Everybody is always in the same scene. Blocks and objects are the same for everybody, and so are the values under `shared`. Each player has their own of everything else, such as items and quests. Both computers need the same files. A guest gets the seed and the choices of the host's world, and their own world stays as it is.
+
+The host decides what guests may change. A guest can always walk, chat, choose a name, look different, hold something, and use storage. When `[network]` leaves the other settings out, guests may still move everybody to another scene, change blocks and panels, make and remove objects, and change shared values, as games did before. `--check` then prints which lines to add to lock that down. `guests may go`, `guests may build` and `guests may make` can be `yes` or `no`. `guests may store` is `yes` unless you say `no`. `guests may change` can be `yes`, `no`, or the names of values, such as `coins`. A refused message is ignored, the host is told at most once every few seconds for that guest, and the guest is shown what is really so. [Playing together, safely](multiplayer-security.md) has examples of the messages, and a table of the defaults.
+
+When `reach` is left out, another computer can still join, as before. `reach = this computer` keeps the host on this computer. `reach = network` lets another computer join, and lets `play together` look for games on the same network. A server started with `--server` follows the same setting. `--only-here` still keeps it on this computer. `password` is optional. Guests of the same game files use that password. You can also type `password cave` before hosting or joining, or `join 192.168.1.20 cave`. A typed password wins over the one in the file, and stays when the files are read again. The password itself is not sent.
 
 `[spawns]` makes creatures appear around every player, `most` for each of them, and creatures attack whoever is nearest.
 
@@ -3283,11 +3559,11 @@ accursed.exe --server my-game
 
 The first line opens three players next to each other on this computer. They are connected to a server without a window, which keeps the world, saves it, and ends after the last one leaves. The second line starts only the server, for others to join. `--world Cave` is the world to make or go on with, and `--seed 12` is for a new one.
 
-Everybody who joins has a name, from `nickname`, `--name` or the question "Who are you?". The host keeps what each of them carries, knows and wears in the saved game, under that name. Whoever comes back with the same name goes on where they were. There are no passwords, so anybody who joins can choose any name that is not in use.
+Everybody who joins has a name, from `nickname`, `--name` or the question "Who are you?". The host keeps what each of them carries, knows and wears in the saved game, under that name. Whoever comes back with the same name goes on where they were. Without a password, anybody who joins can choose any name that is not in use. A password keeps out those who do not know it, but it does not stop someone who already knows a name from using it.
 
 Rules run on every computer. Start one with `when = network != guest` when only one of them should do it.
 
-`port` is `47310`, unless you choose another. To play over the internet, the host has to open that port in their router, and gives others their address. Messages are not encrypted, so do not use the chat for secrets.
+`port` is `47310`, unless you choose another. To play over the internet, leave `reach` out or set `reach = network`, and the host has to open that port in their router, and gives others their address. Messages are not encrypted, so do not use the chat for secrets.
 
 ## Mods
 

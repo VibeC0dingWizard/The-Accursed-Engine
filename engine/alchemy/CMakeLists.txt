@@ -1,0 +1,4 @@
+# Made by AI
+add_library(accursed_alchemy STATIC src/alchemy_module.cpp)
+target_include_directories(accursed_alchemy PUBLIC include)
+target_link_libraries(accursed_alchemy PUBLIC accursed_project PRIVATE accursed_equipment accursed_food accursed_gameplay accursed_interface accursed_stations)

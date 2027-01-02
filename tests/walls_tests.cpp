@@ -100,7 +100,7 @@ int main() {
     test("thin walls are saved, and other players get them", [] {
         TestFolder game;
         game.write("models/block/wire.txt", "[part main]\nposition = 0, 0.5, 0\nsize = 0.2, 0.2, 1\n");
-        game.write("game.txt", stones + "[network]\n").write("scenes/a.txt", flat);
+        game.write("game.txt", stones + "[network]\nguests may build = yes\n").write("scenes/a.txt", flat);
         Playing host(game.folder), guest(game.folder);
         host.run(0.2);
         host.say("set panel north stone at 4, 1, 4; host");

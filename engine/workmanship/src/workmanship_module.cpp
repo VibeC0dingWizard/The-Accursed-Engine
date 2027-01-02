@@ -115,7 +115,7 @@ struct EnchantingKind {
         double share = 1; // of the strength
         int charge = 100;
     };
-    std::string station, skill, power, twoWhen, whenEnchanted, whenUnmade, whenRecharged, file;
+    std::string station, skill, power, twoWhen, whenEnchanted, whenUnmade, whenUnmadeKnown, whenRecharged, file; // known: when there was nothing new to learn from it
     int line = 0;
     std::vector<Gem> gems;
 };
@@ -217,10 +217,11 @@ public:
         const auto work = aboutOf(item);
         if (!work || work->enchantments.empty() || gameplay_->count(item) < 1) throw CommandError(say("There is no enchantment on it"));
         (void)gameplay_->give(item, -1);
+        const bool isNew = teaches(*work);
         for (const auto& one : work->enchantments) {
             if (enchantments_.contains(one.name)) learn(one.name);
         }
-        run(std::string(enchanting_->whenUnmade));
+        run(std::string(isNew || enchanting_->whenUnmadeKnown.empty() ? enchanting_->whenUnmade : enchanting_->whenUnmadeKnown));
     }
     void recharge(const std::string& item, const std::string& gem) override {
         const EnchantingKind::Gem* stone = enchanting_ ? gemOf(gem) : nullptr;
@@ -320,7 +321,7 @@ public:
             } else {
                 if (enchanting) wrong("There can only be one [enchanting]");
                 EnchantingKind made{.station = fields.text("station", ""), .skill = fields.text("skill", ""), .power = fields.text("power", ""), .twoWhen = fields.text("two when", ""), .whenEnchanted = fields.text("when enchanted", ""),
-                                    .whenUnmade = fields.text("when unmade", ""), .whenRecharged = fields.text("when recharged", ""), .file = section.file, .line = section.line};
+                                    .whenUnmade = fields.text("when unmade", ""), .whenUnmadeKnown = fields.text("when unmade known", ""), .whenRecharged = fields.text("when recharged", ""), .file = section.file, .line = section.line};
                 if (!made.power.empty() && !gameplay_->values().contains(made.power)) wrong("There is no [value " + made.power + "]");
                 // Such as "small gem 0.3 40, gem 1 120".
                 for (const auto& piece : piecesOf(fields.text("gems", ""), ',')) {
@@ -364,7 +365,7 @@ public:
         }
         for (const auto& [name, one] : enchantments_) line(one.whenHit, one.file, one.line);
         if (enchanting_) {
-            for (const auto* text : {&enchanting_->whenEnchanted, &enchanting_->whenUnmade, &enchanting_->whenRecharged}) line(*text, enchanting_->file, enchanting_->line);
+            for (const auto* text : {&enchanting_->whenEnchanted, &enchanting_->whenUnmade, &enchanting_->whenUnmadeKnown, &enchanting_->whenRecharged}) line(*text, enchanting_->file, enchanting_->line);
             rest(enchanting_->skill, enchanting_->station, enchanting_->twoWhen, enchanting_->file, enchanting_->line);
         }
     }
@@ -438,6 +439,9 @@ private:
         for (const auto& one : all) work.enchantments.push_back({one.name, one.strength});
         for (const auto& one : parts) work.charge += one.charge;
         return work;
+    }
+    [[nodiscard]] bool teaches(const Workmanship& work) const {
+        return std::any_of(work.enchantments.begin(), work.enchantments.end(), [&](const auto& one) { return enchantments_.contains(one.name) && !knows(one.name); });
     }
     // The name of an item with these enchantments.
     [[nodiscard]] std::string nameFor(const std::string& item, const Workmanship& work) const {
@@ -656,7 +660,7 @@ private:
     }
     // A station that also makes things shows those as well.
     void addMaking(MenuData& menu, const std::string& station) const {
-        if (!station.empty() && !assembly_->assemblies().empty()) menu.choices.push_back({say("Tools and weapons made of parts"), [this, station] { (void)commands_->run("assembling " + station, doer()); }});
+        if (!station.empty() && !assembly_->assemblies().empty()) menu.choices.push_back({say("Things made of parts"), [this, station] { (void)commands_->run("assembling " + station, doer()); }});
         if (!station.empty()) menu.choices.push_back({say("Make something"), [this, station] { (void)commands_->run("crafting " + station, doer()); }});
     }
 
@@ -672,9 +676,9 @@ private:
         return static_cast<int>(std::clamp(std::lround(kind.strength * share * (unskilled + (1 - unskilled) * skill / 100)), 1L, static_cast<long>(greatestStrength)));
     }
     [[nodiscard]] bool fits(const EnchantmentKind& kind, const std::string& item) const {
-        if (assembly_->part(item)) return shares(kind.slots, assembly_->slotsOf(itemBase(item)));
-        const GearKind* gear = equipment_->gear(item);
         // What only works with a hit needs something to hit with.
+        if (assembly_->part(item)) return shares(kind.slots, assembly_->slotsOf(itemBase(item))) && (kind.whenHit.empty() || assembly_->strikes(itemBase(item)));
+        const GearKind* gear = equipment_->gear(item);
         return gear && shares(kind.slots, gear->slots) && (kind.whenHit.empty() || gear->hits > 0);
     }
     [[nodiscard]] bool canHave(const std::string& item) const {
@@ -789,9 +793,9 @@ private:
         MenuData menu{.title = say("Take something apart to learn its enchantment"), .text = say("It is gone after this")};
         for (const auto& item : having([&](const std::string& one) { const auto work = aboutOf(one); return !assembly_->thing(one) && work && !work->enchantments.empty(); })) {
             const Workmanship work = *aboutOf(item);
-            const bool isNew = std::any_of(work.enchantments.begin(), work.enchantments.end(), [&](const auto& one) { return !knows(one.name); });
+            const bool isNew = teaches(work);
             MenuChoice line{titleOf(item) + (isNew ? "" : "   " + say("You know this already")), [this, item] { unmake(item); }};
-            line.dim = !isNew;
+            line.dim = !isNew && enchanting_->whenUnmadeKnown.empty();
             menu.choices.push_back(std::move(line));
         }
         if (menu.choices.empty()) menu.text = say("You carry nothing with an enchantment");

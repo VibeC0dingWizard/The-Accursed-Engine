@@ -856,6 +856,21 @@ private:
             }
             rigging_->push(current_, who, geometry::times(way, speed));
         }, [](const std::string& rest) { (void)nameAndSpeed(rest); }});
+        commands_->add({"throw", "throw <object> <speed>: throws it away from the player, in meters per second. Also 'this'. The speed can be a value", [this](const std::string& rest, const Doer& doer) {
+            const auto [name, speed] = nameAndWord(rest);
+            const PlacedObject* object = find(name);
+            const Scene& scene = *world_->findScene(current_);
+            const ObjectId who = object ? object->id : name == "this" ? doer.object : 0, by = doer.player != 0 ? doer.player : player();
+            // It may have been beaten a moment ago.
+            if (who == 0 || !scene.has(who) || by == 0 || !scene.has(by) || physics_->body(current_, who).kind != BodyKind::moving) return;
+            const double fast = std::clamp(std::strtod(commands_->read(speed, doer).value_or(speed).c_str(), nullptr), 0.0, 30.0);
+            Vec3 way = geometry::minus(scene.placement(who).position, scene.placement(by).position);
+            way.y = 0;
+            const double far_ = std::sqrt(geometry::dot(way, way));
+            if (!(fast > 0) || far_ < 1e-6) return;
+            way = geometry::times(way, fast / far_);
+            physics_->setVelocity(current_, who, {way.x, fast * 0.4, way.z});
+        }, [](const std::string& rest) { (void)nameAndWord(rest); }});
         commands_->add({"play", "play <sound>: plays a sound", [this](const std::string& rest, const Doer& doer) {
             const Scene& scene = *world_->findScene(current_);
             if (doer.at) return (void)audio_->playAt(rest, current_, *doer.at);
@@ -917,6 +932,12 @@ private:
         const auto read = std::from_chars(begin, end, speed);
         if (space == std::string::npos || read.ec != std::errc{} || read.ptr != end || !(speed >= 0 && speed <= 100)) throw CommandError("This needs an object and a speed from 0 to 100, such as 'shake brute 4'");
         return {rest.substr(0, space), speed};
+    }
+
+    static std::pair<std::string, std::string> nameAndWord(const std::string& rest) {
+        const auto space = rest.rfind(' ');
+        if (space == std::string::npos) throw CommandError("This needs an object and a speed, such as 'throw this 6'");
+        return {trimmed(rest.substr(0, space)), rest.substr(space + 1)};
     }
 
     static std::pair<std::string, bool> nameAndHere(const std::string& rest) {

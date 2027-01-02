@@ -135,7 +135,7 @@ int main() {
     });
 
     test("friends are in different dimensions at once", [] {
-        Worlds host("start = a\n[network]\nport = " + std::to_string(port()) + "\nreach = this computer\n");
+        Worlds host("start = a\n[network]\nport = " + std::to_string(port()) + "\nreach = this computer\nguests may build = yes\n");
         Playing ann(host.game.folder);
         const auto run = [&](double seconds) {
             for (int i = 0; i < static_cast<int>(seconds * 60); ++i) {

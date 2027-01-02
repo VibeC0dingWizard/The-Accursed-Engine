@@ -88,6 +88,32 @@ int main() {
         }
     });
 
+    test("only grown women have the figures that are for them, and nobody else changes", [] {
+        std::map<std::string, Person> before;
+        int women = 0, others = 0, young = 0;
+        std::set<std::string> figures;
+        for (const bool with : {false, true}) {
+            TestFolder files;
+            std::string all = "start = a\n" + blocks + village + rules;
+            if (with) all.insert(all.find("[people]\n") + 9, "women wear = figure: Small, Large\n"), all += "[look figure]\nunder clothes = yes\nchoice 1 = Flat\nchoice 2 = Small: hat\nchoice 3 = Large: hat\n";
+            write(files).write("game.txt", all);
+            Playing game(files.folder);
+            game.run(3);
+            for (const auto& [object, person] : people(game).here()) {
+                if (!with) {
+                    before[person.id] = person;
+                    continue;
+                }
+                CHECK(before.contains(person.id) && before.at(person.id).looks == person.looks && before.at(person.id).first == person.first && before.at(person.id).job == person.job);
+                const bool has = person.shown.find("figure=") != std::string::npos;
+                CHECK(has == (person.woman && person.age >= 18));
+                if (has) figures.insert(person.shown);
+                ++(person.age < 18 ? young : person.woman ? women : others);
+            }
+        }
+        CHECK(women > 0 && others > 0 && young > 0 && !figures.empty());
+    });
+
     test("talking and gifts change hearts, and friends have a present", [] {
         TestFolder files;
         write(files);

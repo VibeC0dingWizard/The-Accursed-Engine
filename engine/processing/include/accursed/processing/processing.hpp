@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -53,6 +54,19 @@ public:
     [[nodiscard]] virtual std::string ready(const BlockPlace& at) = 0;
     // Puts in one, if there is room and a station has a use for it.
     virtual bool bring(const BlockPlace& at, const std::string& item) = 0;
+    // Whether bring() would put it in now.
+    [[nodiscard]] virtual bool takes(const BlockPlace& at, const std::string& item) = 0;
+    // The same as ready(), but only one of those that are wanted.
+    [[nodiscard]] virtual std::string readyOf(const BlockPlace& at, const std::function<bool(const std::string&)>& wanted) = 0;
+
+    // For something that hands things to a station and takes back what it makes, such as a press above a conveyor.
+    // enough: whether it can do this recipe with what is brought, and for the rest with what it reaches by itself.
+    // begin does it. What was brought is used up then. False when it does something else now.
+    [[nodiscard]] virtual bool enough(const BlockPlace& at, const std::string& recipe, const std::map<std::string, int>& brought) = 0;
+    virtual bool begin(const BlockPlace& at, const std::string& recipe, const std::map<std::string, int>& brought) = 0;
+    // What came out of that, each thing by itself. They are only given once.
+    virtual std::vector<std::string> finished(const BlockPlace& at) = 0;
+
     // Where the line of this block goes on through the air, with 'reaches'. Each wire is only there once, at one of its ends.
     [[nodiscard]] virtual std::vector<std::pair<BlockPlace, BlockPlace>> wires() const = 0;
     // The recipe it goes on with, or empty for none.

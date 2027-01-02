@@ -31,6 +31,7 @@ struct PeopleKind {
     int least = 4, most = 16;             // in one place
     std::vector<std::string> women, men, families; // names
     LookPools never, womenNever, menNever, childrenNever; // looks that they do not have. An empty list is all but the first choice
+    LookPools womenWear, menWear;         // looks of grown-ups only, that change nothing about the others that they have
     LookPools old;                        // looks of those over 60
     LookPools later;                      // looks that nobody has in land from before laterSince, so that everybody there stays as they were
     int laterSince = 0;
@@ -54,7 +55,7 @@ struct PeopleKind {
     int line = 0;
 };
 
-// What a [job], [personality], [trait], [race], [age] and [mood] have in common.
+// What a [job], [personality], [trait], [race], [blend], [age] and [mood] have in common.
 struct PersonalKind {
     std::string name, title, text;
     double share = 1;                     // how frequent it is next to the others
@@ -82,6 +83,16 @@ struct PersonalKind {
     bool shown = true;                    // in what one reads about them
     double villages = 0;                  // how many villages are only theirs, from 0 to 1. Those get no others
     int since = 0;                        // the version of the land from which on that is so. Also of a [job]
+    bool layer = false;                   // goes on top of another race, in land from layerSince on
+    int layerSince = 0;
+    std::vector<std::string> marks;       // each [look] that stays as this race has it, under a layer
+    // For players, and of a [blend] too
+    bool forPlayers = false;
+    std::string playersWhen, whenChosen, whenLeft;
+    LookPools playersWear;
+    std::vector<std::pair<std::string, double>> gives; // values
+    std::vector<std::pair<std::string, double>> creatures;
+    std::string blendRace, blendLayer;    // of a [blend]
     // ---- Of an [age] ----
     int from = 0;                         // years
     double stops = 0;                     // how many stop working then
@@ -109,7 +120,7 @@ struct WayKind {
 struct PeopleFiles {
     bool there = false;
     PeopleKind people;
-    std::vector<PersonalKind> jobs, personalities, traits, races, ages, moods; // ages and moods from the lowest one
+    std::vector<PersonalKind> jobs, personalities, traits, races, blends, ages, moods; // ages and moods from the lowest one
     std::vector<WayKind> ways;
 };
 

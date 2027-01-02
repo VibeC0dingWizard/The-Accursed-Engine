@@ -53,6 +53,7 @@ struct LevelingKind {
     double skillUp = 1;       // of it for a skill that goes up, times its new level
     int price = 5;            // levels for one point
     std::string whenLevel; // commands
+    std::string faster, trains; // values with percent of more experience, and of more training
 };
 struct Skill {
     int level = 1;
@@ -106,7 +107,7 @@ public:
         Skill one = now(skill);
         const int from = one.level, most = mostNow(skill);
         if (const auto trying = kinds_.challenges.find(trying_); trying != kinds_.challenges.end() && trying->second.skill == skill) gathered_ += std::max(amount, 0.0);
-        one.trained += std::max(amount, 0.0);
+        one.trained += std::max(amount, 0.0) * more(leveling.trains);
         while (one.level < most && one.trained >= needed(kind, one.level)) one.trained -= needed(kind, one.level++);
         if (one.level >= most) one.trained = 0;
         skills_[skill] = one;
@@ -125,13 +126,15 @@ public:
         if (!kinds_.leveling.earned || !(experience > 0)) return;
         const LevelingKind leveling = kinds_.leveling;
         const int from = gained_;
-        experience_ += experience;
+        experience_ += experience * more(leveling.faster);
         while (gained_ < mostLevels && experience_ >= neededNext()) experience_ -= neededNext(), ++gained_;
         if (gained_ == from) return;
         const int now = gained_;
         interface_->say(interface_->translate("You are now level") + " " + std::to_string(now));
         for (int i = from; i < now && !leveling.whenLevel.empty(); ++i) (void)commands_->run(leveling.whenLevel, doer());
     }
+    // How many times as much, with a value in percent.
+    [[nodiscard]] double more(const std::string& value) const { return value.empty() ? 1 : std::max(1 + std::strtod(commands_->read(value, doer()).value_or("0").c_str(), nullptr) / 100, 0.0); }
     int levelsLeft() const override { return kinds_.leveling.earned ? std::max(gained_ - bought_ * kinds_.leveling.price, 0) : 0; }
     bool buyPoint() override {
         if (!kinds_.leveling.earned || levelsLeft() < kinds_.leveling.price) return false;
@@ -210,6 +213,8 @@ public:
                 made.skillUp = fields.number("skill up", made.skillUp);
                 made.price = whole("levels per point", made.price, 1, 1000);
                 made.whenLevel = fields.text("when level", "");
+                made.faster = fields.text("faster", "");
+                made.trains = fields.text("trains faster", "");
                 if (!(made.first > 0)) wrong("'first' should be more than 0");
                 if (made.growth < 1 || made.growth > 2) wrong("'growth' should be from 1 to 2");
                 if (made.skillUp < 0) wrong("'skill up' should not be less than 0");
@@ -306,6 +311,9 @@ public:
         if (!kinds_.challenges.contains(trying_)) trying_.clear();
     }
     void check(const GameData&) override {
+        for (const auto& value : {kinds_.leveling.faster, kinds_.leveling.trains}) {
+            if (!value.empty() && !commands_->read(value, {})) throw ProjectError("game.txt", 1, "[leveling]: There is no [value " + value + "]");
+        }
         for (const auto& [line, section] : kinds_.lines) {
             if (line.empty()) continue;
             try {

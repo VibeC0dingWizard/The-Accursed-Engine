@@ -49,7 +49,7 @@ double rounded(double number) { return std::round(number * 10) / 10; }
 class FoodModule final : public Module, public Food, public GamePart {
 public:
     ModuleInfo info() const override {
-        return {"AI_accursed-food", {0, 1}, {{"food", {1, 0}}}, {{"commands", {1, 0}}, {"game parts", {1, 0}}, {"interface", {1, 0}}, {"gameplay", {1, 5}}}};
+        return {"AI_accursed-food", {0, 1}, {{"food", {1, 1}}}, {{"commands", {1, 0}}, {"game parts", {1, 0}}, {"interface", {1, 0}}, {"gameplay", {1, 5}}}};
     }
 
     void start(Kernel& kernel) override {
@@ -84,6 +84,7 @@ public:
     // ---- The contract ----
 
     const std::map<std::string, FoodKind>& foods() const override { return foods_; }
+    const std::vector<QualityKind>& qualities() const override { return qualities_; }
 
     std::string itemOf(const std::string& food, const std::string& quality) const override {
         const auto kind = std::find_if(qualities_.begin(), qualities_.end(), [&](const QualityKind& one) { return one.name == quality; });

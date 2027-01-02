@@ -1,4 +1,4 @@
 # Made by AI
 add_library(accursed_outfits STATIC src/outfits_module.cpp)
 target_include_directories(accursed_outfits PUBLIC include)
-target_link_libraries(accursed_outfits PUBLIC accursed_project PRIVATE accursed_equipment accursed_gameplay accursed_holding accursed_looks accursed_network)
+target_link_libraries(accursed_outfits PUBLIC accursed_project PRIVATE accursed_assembly accursed_equipment accursed_gameplay accursed_holding accursed_looks accursed_network accursed_people)

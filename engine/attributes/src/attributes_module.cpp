@@ -9,6 +9,7 @@
 #include "accursed/gameplay/gameplay.hpp"
 #include "accursed/interface/interface.hpp"
 #include "accursed/kernel/kernel.hpp"
+#include "accursed/physics/physics.hpp"
 #include "accursed/project/project.hpp"
 
 namespace accursed {
@@ -17,10 +18,14 @@ namespace {
 
 // ---- Numbers worth changing ----
 constexpr double slowest = 0.1, fastest = 10; // times the usual speed or jump, whatever the attributes say
+constexpr double usualPull = 25;               // meters per second each second, for how high a fall was
+constexpr double startsAfter = 2;              // seconds in a scene before a fall counts
 
 // One [movement]: values with percent that players walk faster, or jump off the ground faster.
 struct MovementKind {
     std::string faster, jumps;
+    double safeFall = 5;    // meters, with the usual jump
+    std::string whenFallen; // commands for falls from higher up, or empty
 };
 
 class AttributesModule final : public Module, public Attributes, public GamePart {
@@ -36,6 +41,8 @@ public:
         gameplay_ = &kernel.get<Gameplay>();
         parts_ = &kernel.get<GameParts>();
         parts_->add(*this);
+        physics_ = &kernel.get<Physics>();
+        commands_->addReader([this](const std::string& name, const Doer&) { return name == "fallen" ? std::optional(textOf(std::round(fallen_ * 100) / 100)) : std::nullopt; });
         commands_->add({"attributes", "attributes: shows what the player can do, in numbers", [this](const std::string&, const Doer&) { open(); }, [](const std::string& rest) {
             if (!rest.empty()) throw CommandError("This stands alone");
         }});
@@ -88,7 +95,9 @@ public:
             Fields fields(section);
             if (section.kind == "movement") {
                 if (movement) wrong("There can only be one [movement]");
-                movement = MovementKind{.faster = fields.text("faster", ""), .jumps = fields.text("jumps", "")};
+                movement = MovementKind{.faster = fields.text("faster", ""), .jumps = fields.text("jumps", ""), .safeFall = fields.number("safe fall", 5), .whenFallen = fields.text("when fallen", "")};
+                if (!(movement->safeFall >= 0)) wrong("'safe fall' should be meters, 0 or more");
+                where_ = {section.file, section.line};
                 for (const auto& name : {movement->faster, movement->jumps}) {
                     if (!name.empty() && !values.contains(name)) wrong("There is no [value " + name + "]");
                 }
@@ -108,20 +117,46 @@ public:
         all_ = std::move(all);
         movement_ = movement.value_or(MovementKind{});
     }
-    void check(const GameData&) override {}
+    void check(const GameData&) override {
+        if (movement_.whenFallen.empty()) return;
+        try {
+            commands_->check(movement_.whenFallen);
+        } catch (const std::exception& error) {
+            throw ProjectError(where_.first, where_.second, error.what());
+        }
+    }
 
-    void enter(Project& project, const RunningScene&) override { project_ = &project; }
+    void enter(Project& project, const RunningScene&) override {
+        project_ = &project;
+        down_ = here_ = 0;
+    }
     void leave() override {
         if (project_) project_->setStride(1, 1);
         project_ = nullptr;
     }
-    void tick(double) override {
+    void tick(double seconds) override {
         if (!project_) return;
         const auto times = [this](const std::string& name) { return name.empty() ? 1.0 : std::clamp(1 + gameplay_->value(name) / 100, slowest, fastest); };
         project_->setStride(times(movement_.faster), times(movement_.jumps));
+        land(seconds, times(movement_.jumps));
     }
 
 private:
+    // A fall is as high as the speed that it ends with, so water, wings and weak gravity make it softer.
+    void land(double seconds, double jumps) {
+        const std::string scene = project_->currentScene();
+        const ObjectId player = project_->player();
+        here_ += seconds;
+        if (movement_.whenFallen.empty() || player == 0 || !physics_->hasBody(scene, player)) return;
+        const double before = std::exchange(down_, std::max(-physics_->body(scene, player).velocity.y, 0.0));
+        if (here_ < startsAfter || before <= 0 || !physics_->onGround(scene, player)) return;
+        down_ = 0;
+        // Who jumps higher can also fall from higher up.
+        const double over = before * before / (2 * usualPull) - movement_.safeFall * std::max(jumps * jumps, 1.0);
+        if (over <= 0) return;
+        fallen_ = over;
+        (void)commands_->run(std::string(movement_.whenFallen), doer());
+    }
     [[nodiscard]] Doer doer() const { return {project_ ? project_->currentScene() : "", project_ ? project_->player() : 0, 0}; }
 
     Interface* interface_ = nullptr;
@@ -131,6 +166,11 @@ private:
     Project* project_ = nullptr;
     std::vector<AttributeKind> all_;
     MovementKind movement_;
+    Physics* physics_ = nullptr;
+    std::pair<std::string, int> where_; // of [movement]
+    double down_ = 0;   // meters per second that the player falls
+    double here_ = 0;   // seconds in this scene
+    double fallen_ = 0; // meters too far, the last time
 };
 
 } // namespace

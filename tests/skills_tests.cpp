@@ -33,6 +33,18 @@ int main() {
         CHECK(!playing.say("train 5 cooking") && !playing.say("train mining"));
     });
 
+    test("values make experience and skills grow faster", [] {
+        TestFolder game;
+        const std::string growing = "[value learning]\n[value practice]\n[skill mining]\nfirst = 10\ngrowth = 1\nmost = 50\n[leveling]\nfirst = 100\ngrowth = 1\nskill up = 0\nfaster = learning\ntrains faster = ";
+        game.write("game.txt", growing + "practice\n").write("scenes/a.txt", flatScene);
+        Playing playing(game.folder);
+        CHECK(playing.say("gain experience 20") && playing.value("experience") == "20");
+        CHECK(playing.say("add 50 learning; gain experience 20") && playing.value("experience") == "50");
+        CHECK(playing.say("train 10 mining") && playing.value("mining") == "2");
+        CHECK(playing.say("add 100 practice; train 10 mining") && playing.value("mining") == "4");
+        game.write("game.txt", growing + "study\n");
+        CHECK(failsWith([&] { checkGame(game.folder); }, "no [value study]"));
+    });
     test("perks need a level, points and other perks, and are saved", [] {
         TestFolder game;
         game.write("game.txt", rules).write("scenes/a.txt", flatScene);

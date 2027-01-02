@@ -201,6 +201,21 @@ int main() {
         }
     });
 
+
+    test("a clear shape lets what is behind it show through", [] {
+        Running engine({.environment = "3D"});
+        const auto behind = engine.scene().add(Placement{});
+        engine.rendering().setLook("a", behind, Look{.parts = {{.color = red, .light = false}}});
+        const auto front = engine.scene().add(Placement{});
+        engine.rendering().setLook("a", front, Look{.layer = 1, .parts = {{.color = green, .light = false, .clear = 0.5f}}});
+        engine.rendering().lookAt({});
+        const Vec3 towards = engine.rendering().sightAt(160, 120).direction;
+        engine.scene().place(front, Placement{{-2 * towards.x, -2 * towards.y, -2 * towards.z}, {}});
+        const Image image = engine.rendering().capture();
+        const auto* pixel = &image.pixels[static_cast<std::size_t>(image.height / 2 * image.width + image.width / 2) * 4];
+        CHECK(pixel[0] > 30 && pixel[0] < 200 && pixel[1] > 100);
+    });
+
     test("one sees through clear things, whichever comes first", [] {
         for (const char* environment : {"2D", "3D"}) {
             for (const bool clearFirst : {false, true}) {

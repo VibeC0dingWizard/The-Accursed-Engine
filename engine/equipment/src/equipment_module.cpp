@@ -26,6 +26,7 @@ constexpr int mostPlaces = 10;     // of one slot
 struct FightingKind {
     std::string damage; // the value that attacks use
     double wait = usualWait;
+    std::string quicker; // the value with percent that attacks follow each other faster
     std::string whenFighting, whenBuilding; // commands for changing over
 };
 
@@ -197,7 +198,7 @@ public:
         if (rests > 0) return;
         const std::string item = worn(placeOf(*slot, 1));
         const GearKind* kind = gear(item);
-        rests = fighting_->wait / std::max(1 + (kind ? kind->quicker : 0) / 100, 0.1);
+        rests = fighting_->wait / std::max(1 + ((kind ? kind->quicker : 0) + (fighting_->quicker.empty() ? 0 : gameplay_->value(fighting_->quicker))) / 100, 0.1);
         reach_ = kind ? kind->reaches : 0;
         messages_->publish(Attacked{left, item, kind ? kind->animation : ""});
         if (kind && !kind->whenSwung.empty()) (void)commands_->run(std::string(kind->whenSwung), doer());
@@ -304,9 +305,10 @@ public:
         });
         each("fighting", [&](const Section& section, Fields& fields, const auto& wrong) {
             if (fighting) wrong("There can only be one [fighting]");
-            FightingKind made{.damage = fields.text("damage", ""), .wait = fields.number("wait", usualWait), .whenFighting = fields.text("when fighting", ""), .whenBuilding = fields.text("when building", "")};
+            FightingKind made{.damage = fields.text("damage", ""), .wait = fields.number("wait", usualWait), .quicker = fields.text("quicker", ""), .whenFighting = fields.text("when fighting", ""), .whenBuilding = fields.text("when building", "")};
             if (!gameplay_->values().contains(made.damage)) wrong("Say which [value] attacks use, such as: damage = damage");
             if (made.wait < 0) wrong("'wait' should be 0 or more");
+            if (!made.quicker.empty() && !gameplay_->values().contains(made.quicker)) wrong("There is no [value " + made.quicker + "]");
             if (std::none_of(slots.begin(), slots.end(), [](const SlotKind& one) { return !one.attack.empty(); })) wrong("No [slot] has 'attack = left' or 'attack = right' yet");
             for (const auto& line : {made.whenFighting, made.whenBuilding}) lines.emplace_back(line, section);
             fighting = std::move(made);

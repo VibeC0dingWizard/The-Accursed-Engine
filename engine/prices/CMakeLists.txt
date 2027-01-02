@@ -1,0 +1,4 @@
+# Made by AI
+add_library(accursed_prices STATIC src/prices_module.cpp)
+target_include_directories(accursed_prices PUBLIC include)
+target_link_libraries(accursed_prices PUBLIC accursed_project PRIVATE accursed_alchemy accursed_assembly accursed_equipment accursed_gameplay accursed_interface accursed_workmanship)

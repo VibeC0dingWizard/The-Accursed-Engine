@@ -222,6 +222,20 @@ The brush stays the same size on the screen, so zoom in for small details. Each 
 
 More points take more work to draw, so a part stops taking more detail at about 6000 faces. For blocks and tiles that fill a world, stay far below that.
 
+### Clothes, hoods and cloaks
+
+Clothes made of flat boxes around a figure look like boxes. These habits help:
+
+- **Start from a figure with good proportions**, such as `AI_villager_woman` in `block-worlds`, and give it new clothes. Arms and legs in two parts bend when it walks.
+- **Make a shirt or trousers from the body.** Copy the torso, keep the rings you need, and make them about 1 centimeter larger. The cloth then follows the body, and nothing sticks out of it.
+- **Do not pull single points far out.** One moved point gives a spike. Move whole rings, or make a shape of its own with 16 points or more around it.
+- **Make a hood as an arch** that goes over the head from one side to the other, with a thickness of 2 or 3 centimeters, and not as five flat boards.
+- **Let a cloak get wider to the bottom**, bend around the back, and move in and out by 2 centimeters for folds.
+- **Use one bright color for the edges**, such as gold on a purple cloak. Very dark colors next to each other hide the shape.
+- **Look from the front, the side and the back, and while it walks.** Most mistakes only show from the side.
+
+`games/village/tools/AI_make_people.pl` makes `AI_hooded_wanderer_2` and `AI_block_woman_2` this way. If a part looks dark from outside, its faces go around the wrong way: turn their points around.
+
 ## Painting skins
 
 Press **Texture** under **Layer** on the left. The tools for shapes make way for a brush, and dragging on the model now paints.

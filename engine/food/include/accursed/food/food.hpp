@@ -38,6 +38,8 @@ class Food {
 public:
     virtual ~Food() = default;
     [[nodiscard]] virtual const std::map<std::string, FoodKind>& foods() const = 0;
+    // From the worst to the best.
+    [[nodiscard]] virtual const std::vector<QualityKind>& qualities() const = 0;
     // The item for a dish of this quality. The usual quality is the item itself.
     [[nodiscard]] virtual std::string itemOf(const std::string& food, const std::string& quality) const = 0;
     // How good this will be, before luck: what the player is good at, less for a complex dish.

@@ -112,13 +112,15 @@ struct MaterialKind {
     // What is different in one place.
     struct Use {
         double good = 1; // how many times its numbers and its bonus
-        std::optional<double> hits;
+        std::optional<double> hits, guards;
         std::string whenHit, text;
         double strength = 0;
     };
     std::string item, title, kind, text, station;
     Color color{1, 1, 1};
     double skill = 0;                            // the least one needs
+    std::string whenMade;                        // commands for each part of it that somebody makes or makes better
+    double guards = 0;                           // of the main part of armor
     double hits = 0;                             // of a blade or a head of it
     int level = 0;                               // the same for digging
     double times = 1, lasts = 0;
@@ -135,6 +137,10 @@ struct MaterialKind {
         const auto use = uses.find(place);
         return (use != uses.end() && use->second.hits ? *use->second.hits : hits) * goodAs(place);
     }
+    [[nodiscard]] double guardsAs(const std::string& place) const {
+        const auto use = uses.find(place);
+        return (use != uses.end() && use->second.guards ? *use->second.guards : guards) * goodAs(place);
+    }
     std::string whenHit;                         // with a blade or a head of it
     double strength = 0;                         // what the value of [assembling] is meanwhile
 };
@@ -143,7 +149,11 @@ struct ComponentKind {
     std::string name, place, text, makes, with, whenHit, at;
     std::vector<std::string> kinds, digs;        // kinds of material, and what it digs
     int needs = 1;
-    bool head = false;                           // it hits or digs, and the numbers of its material count for that
+    bool head = false;                           // it hits, digs or protects, and the numbers of its material count for that
+    double guards = 0, guardsBy = 0;             // how many times those of its material, and percent more of all others
+    double takes = 1;                            // how much of what its material gives in any part
+    double weighs = 1;                           // how many times its material
+    std::string worn;                            // what it looks like on somebody: the name of a [worn]
     double hits = 0, times = 0, lasts = 0;       // of a head, how many times those of its material
     double hitsBy = 0, digsBy = 0, lastsBy = 0;  // percent, of anything else
     double quicker = 0, reaches = 0;
@@ -166,7 +176,7 @@ struct OrnamentKind {
 };
 // One [assembly].
 struct AssemblyKind {
-    std::string name, station, text;
+    std::string name, station, text, group; // the group is where its parts are in the list of parts
     std::vector<std::string> places;
     std::set<std::string> mayMiss;
     int makes = 1; // of it at once, such as arrows
@@ -178,9 +188,10 @@ struct AssemblingKind {
         std::string title;
         double skill = 0;
     };
-    std::string skill, power, whenMade, whenJoined, whenReworked, whenHoned, mending, file;
+    std::string skill, power, guards, whenMade, whenJoined, whenReworked, whenHoned, mending, file; // guards is the value for armor
     int line = 0;
     std::vector<Level> levels;
+    double guardsOfHits = 0; // what a [stuff] without 'protects' protects, for each of its 'hits'
     double beyond = 0, hits = 10, by = 10, again = 0.5;
     double honedAfter = 0, hone = 5; // hits or blocks, and percent
     int hones = 5;
@@ -194,7 +205,7 @@ struct Effect {
 // What parts are together.
 struct Numbers {
     double hits = 0, quicker = 0, reaches = 0, times = 0, lasts = 0, weight = 0;
-    double hitsBy = 0, digsBy = 0, lastsBy = 0;
+    double hitsBy = 0, digsBy = 0, lastsBy = 0, guards = 0, guardsBy = 0;
     int level = 0;
     std::vector<std::string> digs;
     std::vector<Amount> gives;
@@ -204,7 +215,7 @@ struct Numbers {
 class AssemblyModule final : public Module, public Assembly, public GamePart, public MadeTools {
 public:
     ModuleInfo info() const override {
-        return {"AI_accursed-assembly", {0, 1}, {{"assembly", {1, 0}}},
+        return {"AI_accursed-assembly", {0, 1}, {{"assembly", {1, 1}}},
                 {{"commands", {1, 0}}, {"game parts", {1, 0}}, {"interface", {1, 4}}, {"gameplay", {1, 7}}, {"equipment", {1, 2}}, {"stations", {1, 0}}, {"tools", {1, 1}}, {"holding", {1, 2}}, {"assets", {1, 0}}}};
     }
 
@@ -273,6 +284,30 @@ public:
                 if (std::find(all.begin(), all.end(), slot) == all.end()) all.push_back(slot);
             }
         }
+        return all;
+    }
+    bool strikes(const std::string& component) const override {
+        const auto kind = components_.find(component);
+        if (kind == components_.end()) return false;
+        return std::any_of(assemblies_.begin(), assemblies_.end(), [&](const auto& one) {
+            const auto& places = one.second.places;
+            return std::find(places.begin(), places.end(), kind->second.place) != places.end() && std::any_of(components_.begin(), components_.end(), [&](const auto& other) { return other.second.place == places.front() && (other.second.hits > 0 || !other.second.digs.empty()); });
+        });
+    }
+    std::string wornOf(const std::string& component) const override {
+        const auto kind = components_.find(component);
+        return kind == components_.end() ? "" : kind->second.worn;
+    }
+    Color colorOf(const MadePart& part) const override {
+        const auto found = part.materials.empty() ? materials_.end() : materials_.find(part.materials.front());
+        return found == materials_.end() ? Color{1, 1, 1} : found->second.color;
+    }
+    std::vector<Amount> costOf(const MadePart& part) const override {
+        std::vector<Amount> all;
+        const auto kind = components_.find(part.component);
+        if (kind == components_.end()) return all;
+        for (const auto& [item, count] : amountsFor(kind->second, part.materials)) all.push_back({item, count});
+        for (const auto& one : part.ornaments) all.push_back({materials_.at(one.material).item, ornaments_.at(one.name).needs});
         return all;
     }
     double magicOf(const std::string& component) const override {
@@ -353,6 +388,7 @@ public:
         (void)gameplay_->give(made, 1);
         interface_->say(itemTitle(made));
         run(assembling_->whenMade);
+        for (const auto& name : sorted(materials)) runFor(name);
         return made;
     }
     std::string join(const std::string& assembly, const std::vector<std::string>& items) override {
@@ -404,11 +440,16 @@ public:
     }
     std::string rework(const std::string& item) override {
         if (const std::string why = whyNotReworked(item); !why.empty()) throw CommandError(why);
+        std::vector<std::string> used;
+        for (const auto& one : partsOf(item)) {
+            if (one.quality < reachable()) used.push_back(one.materials.front());
+        }
         for (const auto& [material, count] : costOf(item)) (void)gameplay_->take(material, count);
         const std::string better = reworked(item);
         become(item, better);
         interface_->say(itemTitle(better));
         run(assembling_->whenReworked);
+        for (const auto& name : used) runFor(name);
         return better;
     }
     void mend(const std::string& item) override {
@@ -419,7 +460,7 @@ public:
     }
     bool canHone(const std::string& item) const override {
         const auto made = thing(item);
-        if (!made || !assembling_ || assembling_->honedAfter <= 0) return false;
+        if (!made || !assembling_ || assembling_->honedAfter <= 0 || !wears(*made)) return false;
         const auto used = uses_.find(item);
         return honesOf(*made) < assembling_->hones && used != uses_.end() && used->second >= neededFor(*made);
     }
@@ -499,15 +540,17 @@ public:
                 bool isNew = true;
                 if (wanted == "assembling") {
                     if (assembling) wrong("There can only be one [assembling]");
-                    AssemblingKind made{.skill = fields.text("skill", ""), .power = fields.text("power", ""), .whenMade = line("when made"), .whenJoined = line("when joined"), .whenReworked = line("when reworked"), .whenHoned = line("when honed"),
+                    AssemblingKind made{.skill = fields.text("skill", ""), .power = fields.text("power", ""), .guards = fields.text("protects", ""), .whenMade = line("when made"), .whenJoined = line("when joined"), .whenReworked = line("when reworked"), .whenHoned = line("when honed"),
                                         .mending = fields.text("mending station", ""), .file = section.file, .line = section.line};
                     if (!made.power.empty() && !gameplay_->values().contains(made.power)) wrong("There is no [value " + made.power + "]");
+                    if (!made.guards.empty() && !gameplay_->values().contains(made.guards)) wrong("There is no [value " + made.guards + "]");
                     for (const auto& piece : listOf(fields.text("levels", ""))) {
                         const auto space = piece.rfind(' ');
                         const auto skill = space == std::string::npos ? std::nullopt : numberIn(piece.substr(space + 1));
                         if (!skill || (!made.levels.empty() && *skill <= made.levels.back().skill)) wrong("'levels' should be names and the skill they need, each higher than the one before, such as: Fine 14, Superior 22");
                         made.levels.push_back({trimmed(piece.substr(0, space)), *skill});
                     }
+                    made.guardsOfHits = number("protects by hits", 0, 0, 100);
                     made.beyond = number("beyond", 0, 0, 1000);
                     made.hits = number("hits", made.hits, 0, 1000);
                     made.by = number("by", made.by, 0, 1000);
@@ -525,6 +568,7 @@ public:
                         made.mayMiss.insert(place);
                     }
                     made.makes = static_cast<int>(number("makes", 1, 1, 99));
+                    made.group = fields.text("group", "");
                     const Vec3 turn = fields.vector("turn", {});
                     made.turn = {turn.x, turn.y, turn.z};
                     isNew = assemblies.emplace(section.name, std::move(made)).second;
@@ -564,6 +608,8 @@ public:
                     made.color = fields.color("color", made.color);
                     made.skill = number("skill", 0, 0, 1000);
                     made.hits = number("hits", 0, 0, 1e6);
+                    made.guards = number("protects", assembling ? made.hits * assembling->guardsOfHits : 0, 0, 1e6);
+                    made.whenMade = line("when made");
                     made.level = static_cast<int>(number("level", 0, 0, 1000));
                     made.times = number("times", 1, 0.01, 1000);
                     made.lasts = number("lasts", 0, 0, 1e6);
@@ -580,7 +626,8 @@ public:
                         use.whenHit = line("when hit as " + key);
                         use.text = fields.text("text as " + key, "");
                         use.strength = number("strength as " + key, 0, 0, greatestStrength);
-                        if (use.good != 1 || use.hits || !use.whenHit.empty()) made.uses[place] = std::move(use);
+                        if (fields.find("protects as " + key)) use.guards = number("protects as " + key, 0, 0, 1e6);
+                        if (use.good != 1 || use.hits || use.guards || !use.whenHit.empty()) made.uses[place] = std::move(use);
                     }
                     made.whenHit = line("when hit");
                     made.strength = number("strength", 0, 0, greatestStrength);
@@ -594,7 +641,13 @@ public:
                     made.hits = number("hits", 0, 0, 100);
                     made.times = number("times", 1, 0.01, 100);
                     made.lasts = number("lasts", 1, 0, 100);
-                    made.head = made.hits > 0 || !made.digs.empty();
+                    made.guards = number("protects", 0, 0, 100);
+                    made.guardsBy = number("protects by", 0, -90, 1000);
+                    if ((made.guards > 0 || made.guardsBy != 0) && assembling && assembling->guards.empty()) wrong("[assembling] has to say which value is for armor, such as: protects = armor");
+                    made.takes = number("of its material", 1, 0, 10);
+                    made.weighs = number("weighs", 1, 0, 100);
+                    made.worn = fields.text("worn", "");
+                    made.head = made.hits > 0 || !made.digs.empty() || made.guards > 0;
                     made.hitsBy = number("hits by", 0, -90, 1000);
                     made.digsBy = number("digs by", 0, -90, 1000);
                     made.lastsBy = number("lasts by", 0, -90, 1000);
@@ -696,6 +749,15 @@ private:
     void run(const std::string& line) const {
         if (!line.empty()) (void)commands_->run(std::string(line), doer()); // a copy, because commands can change everything
     }
+    // What working with a material does, on top of what all of them do.
+    void runFor(const std::string& material) const {
+        if (const auto kind = materials_.find(material); kind != materials_.end()) run(kind->second.whenMade);
+    }
+    // Whether it is for hitting or digging, and not only for wearing.
+    [[nodiscard]] bool wears(const MadeThing& made) const {
+        const ComponentKind& head = components_.at(made.parts.front().component);
+        return head.hits > 0 || !head.digs.empty();
+    }
     [[nodiscard]] double skillNow() const { return !assembling_ || assembling_->skill.empty() ? 100 : gameplay_->sum(assembling_->skill).value_or(0); }
     [[nodiscard]] std::string itemTitle(const std::string& item) const { return gameplay_->knowsItem(item) ? say(gameplay_->items().at(item).title) : item; }
     [[nodiscard]] std::string valueTitle(const std::string& value) const {
@@ -751,8 +813,14 @@ private:
             // Nothing cuts with something that has no edge.
             if (kind.hits > 0 && one->second.hitsAs(kind.place) <= 0) return say("It cannot be made of this");
             if (!kind.digs.empty() && one->second.level <= 0) return say("It cannot be made of this");
+            if (kind.guards > 0 && one->second.guardsAs(kind.place) <= 0) return say("It cannot be made of this");
         }
         return "";
+    }
+    // Whether anything that has such a part is put together near here.
+    [[nodiscard]] bool nearAny(const std::string& component) const {
+        const std::string& place = components_.at(component).place;
+        return std::any_of(assemblies_.begin(), assemblies_.end(), [&](const auto& one) { return std::find(one.second.places.begin(), one.second.places.end(), place) != one.second.places.end() && near(one.second.station); });
     }
     // The parts in the order of the places, so that there is only one name.
     [[nodiscard]] std::string inOrder(MadeThing made) const {
@@ -792,7 +860,7 @@ private:
         for (const auto& name : part.materials) all += materials_.at(name).*what * materials_.at(name).goodAs(place);
         return all / static_cast<double>(part.materials.size());
     }
-    [[nodiscard]] double weightOf(const MadePart& part) const { return rounded(average(part, &MaterialKind::weight) * components_.at(part.component).needs); }
+    [[nodiscard]] double weightOf(const MadePart& part) const { return rounded(average(part, &MaterialKind::weight) * components_.at(part.component).needs * components_.at(part.component).weighs); }
     static void add(std::vector<Amount>& all, const std::string& value, double count) {
         if (count == 0) return;
         const int whole = count < 0 ? std::min(static_cast<int>(std::lround(count)), -1) : std::max(static_cast<int>(std::lround(count)), 1);
@@ -841,6 +909,10 @@ private:
             all.lastsBy += better(kind.lastsBy) + part.hones[2] * assembling_->hone;
             double hits = 0;
             for (const auto& name : part.materials) hits += materials_.at(name).hitsAs(kind.place) * share;
+            double guards = 0;
+            for (const auto& name : part.materials) guards += materials_.at(name).guardsAs(kind.place) * share;
+            all.guards += guards * kind.guards * quality;
+            all.guardsBy += better(kind.guardsBy);
             all.hits += hits * kind.hits * (1 + part.quality * assembling_->hits / 100) * (1 + part.hones[0] * honeBy);
             if (!kind.digs.empty()) {
                 double level = 0;
@@ -858,14 +930,15 @@ private:
             if (!kind.whenHit.empty()) all.effects.push_back({kind.whenHit, kind.strength * bonus * quality, kind.text});
             for (const auto& name : part.materials) {
                 const MaterialKind& material = materials_.at(name);
-                for (const auto& one : material.gives) add(all.gives, one.item, one.count * share);
+                for (const auto& one : material.gives) add(all.gives, one.item, one.count * share * kind.takes);
                 if (const auto more = material.givesAs.find(kind.place); more != material.givesAs.end()) {
                     for (const auto& one : more->second) add(all.gives, one.item, one.count > 0 ? one.count * share * quality : one.count * share);
                 }
                 if (const auto use = material.uses.find(kind.place); use != material.uses.end() && !use->second.whenHit.empty()) all.effects.push_back({use->second.whenHit, use->second.strength * share * quality, use->second.text});
-                else if (kind.head && !material.whenHit.empty()) all.effects.push_back({material.whenHit, material.strength * share * kind.hits * quality, material.text});
+                else if ((kind.hits > 0 || !kind.digs.empty()) && !material.whenHit.empty()) all.effects.push_back({material.whenHit, material.strength * share * kind.hits * quality, material.text});
             }
         }
+        if (all.guards > 0) add(all.gives, assembling_->guards, all.guards * std::max(1 + all.guardsBy / 100, 0.1));
         all.hits = rounded(all.hits * std::max(1 + all.hitsBy / 100, 0.1));
         all.times = rounded(all.times * std::max(1 + all.digsBy / 100, 0.1));
         all.lasts = std::round(all.lasts * std::max(1 + all.lastsBy / 100, 0.1));
@@ -919,6 +992,7 @@ private:
         const auto add = [&](const std::string& more) { text += (text.empty() || more.empty() ? "" : ". ") + more; };
         if (numbers.hits > 0) add(say("Hits for") + " " + textOf(numbers.hits));
         else if (numbers.hitsBy != 0) add(withSign(numbers.hitsBy) + "% " + say("damage"));
+        if (numbers.guards <= 0 && numbers.guardsBy != 0) add(withSign(numbers.guardsBy) + "% " + valueTitle(assembling_->guards));
         if (numbers.quicker != 0) add(textOf(std::abs(numbers.quicker)) + "% " + say(numbers.quicker > 0 ? "quicker" : "slower"));
         if (numbers.reaches != 0) add(withSign(numbers.reaches) + " m " + say("reach"));
         if (!numbers.digs.empty()) {
@@ -1041,7 +1115,9 @@ private:
         if (partsOf(item).empty()) return say("It has no parts");
         if (assemblies_.contains(itemBase(item)) && assemblies_.at(itemBase(item)).makes > 1) return say("Take it apart first");
         if (gameplay_->count(item) < 1) return say("You do not have it");
-        if (const std::string why = stationMissing(assembling_->mending); !why.empty()) return why;
+        // Also where such things are put together.
+        const auto own = assemblies_.find(itemBase(item));
+        if (const std::string why = stationMissing(assembling_->mending); !why.empty() && !(own != assemblies_.end() && near(own->second.station)) && !(own == assemblies_.end() && nearAny(itemBase(item)))) return why;
         const auto cost = costOf(item);
         return cost.empty() ? say("You cannot make it any better yet") : lacking(cost);
     }
@@ -1180,7 +1256,7 @@ private:
 
     void showAll(const std::string& station) {
         if (!assembling_) throw CommandError("This game has no [assembling]");
-        MenuData menu{.title = station.empty() ? say("Tools and weapons") : say(stations_->kinds().at(station).title), .text = say("Your best work now") + ": " + (reachable() > 0 ? qualityTitle(reachable()) : say("plain"))};
+        MenuData menu{.title = station.empty() ? say("Things made of parts") : say(stations_->kinds().at(station).title), .text = say("Your best work now") + ": " + (reachable() > 0 ? qualityTitle(reachable()) : say("plain"))};
         if (!station.empty()) menu.choices.push_back({say("Other recipes"), [this, station] { (void)commands_->run("crafting " + station, doer()); }});
         if (std::any_of(materials_.begin(), materials_.end(), [&](const auto& one) { return serves(station, one.second.station); })) menu.choices.push_back({say("Make a part"), [this, station] { showComponents(station); }, false});
         if (std::any_of(assemblies_.begin(), assemblies_.end(), [&](const auto& one) { return serves(station, one.second.station); })) {
@@ -1190,8 +1266,9 @@ private:
             menu.choices.push_back({say("Take something apart"), [this] { showTakingApart(); }, false});
         }
         if (std::any_of(ornaments_.begin(), ornaments_.end(), [&](const auto& one) { return serves(station, one.second.station); })) menu.choices.push_back({say("Decorate a part"), [this, station] { showDecorating(station); }, false});
-        if (serves(station, assembling_->mending)) {
-            menu.choices.push_back({say("Work parts over"), [this] { showReworking(); }, false});
+        const bool mends = serves(station, assembling_->mending);
+        if (mends || std::any_of(assemblies_.begin(), assemblies_.end(), [&](const auto& one) { return serves(station, one.second.station); })) menu.choices.push_back({say("Work parts over"), [this] { showReworking(); }, false});
+        if (mends) {
             menu.choices.push_back({say("Mend a tool"), [this] { showMending(); }, false});
             if (assembling_->honedAfter > 0) menu.choices.push_back({say("Hone what you have used a lot"), [this] { showHoning(); }, false});
         }
@@ -1207,6 +1284,8 @@ private:
                 if (!here) continue;
                 MenuChoice choice{componentTitle(name), [this, station, name = name] { showMaterials(station, name, ""); }, false};
                 choice.path = {placeTitle(kind.place)};
+                const auto whole = std::find_if(assemblies_.begin(), assemblies_.end(), [&, &kind = kind](const auto& one) { return !one.second.group.empty() && std::find(one.second.places.begin(), one.second.places.end(), kind.place) != one.second.places.end(); });
+                if (whole != assemblies_.end()) choice.path.insert(choice.path.begin(), say(whole->second.group));
                 choice.details = [this, name = name] { return aboutComponent(name); };
                 data.choices.push_back(std::move(choice));
             }
@@ -1220,7 +1299,8 @@ private:
         std::vector<std::string> kinds;
         for (const auto& one : kind.kinds) kinds.push_back(say(one));
         all.push_back({MenuDetail::Look::usual, say("Made of") + " " + std::to_string(kind.needs) + ": " + joined(kinds, ", ")});
-        Numbers numbers{.quicker = kind.quicker, .reaches = kind.reaches, .hitsBy = kind.hitsBy, .digsBy = kind.digsBy, .lastsBy = kind.lastsBy, .gives = kind.gives};
+        Numbers numbers{.quicker = kind.quicker, .reaches = kind.reaches, .hitsBy = kind.hitsBy, .digsBy = kind.digsBy, .lastsBy = kind.lastsBy, .guardsBy = kind.guardsBy, .gives = kind.gives};
+        if (kind.guards > 0) all.push_back({MenuDetail::Look::usual, textOf(kind.guards * 100) + "% " + say("of the protection of its material")});
         if (kind.head && kind.hits > 0) all.push_back({MenuDetail::Look::usual, textOf(kind.hits * 100) + "% " + say("of the damage of its material")});
         if (!kind.whenHit.empty()) numbers.effects.push_back({kind.whenHit, kind.strength, kind.text});
         if (const std::string text = describe(numbers); !text.empty()) all.push_back({MenuDetail::Look::good, text});
@@ -1234,7 +1314,7 @@ private:
             data.choices.clear();
             const ComponentKind& kind = components_.at(component);
             const int best = reachable();
-            std::vector<MenuChoice> cannot;
+            std::vector<std::pair<bool, MenuChoice>> cannot; // and whether the player has some
             for (const auto& [name, material] : materials_) {
                 if (name == first || !whyNotOf(kind, {name}).empty() || !serves(station, material.station)) continue;
                 const std::vector<std::string> materials = first.empty() ? std::vector<std::string>{name} : sorted({first, name});
@@ -1253,13 +1333,19 @@ private:
                     return all;
                 };
                 choice.dim = !why.empty();
-                (why.empty() ? data.choices : cannot).push_back(std::move(choice));
+                if (why.empty()) data.choices.push_back(std::move(choice));
+                else cannot.emplace_back(gameplay_->countOf(material.item) > 0, std::move(choice));
                 if (!mixes) continue;
                 MenuChoice mix{materialsTitle({name}) + ", " + say("mixed with something else"), [this, station, component, name = name] { showMaterials(station, component, name); }, false};
                 mixed_.push_back(std::move(mix));
             }
             for (auto& one : std::exchange(mixed_, {})) data.choices.push_back(std::move(one));
-            for (auto& one : cannot) data.choices.push_back(std::move(one));
+            // First what the player has too little of or cannot work with yet, then what they do not have at all.
+            for (const bool has : {true, false}) {
+                for (auto& [some, one] : cannot) {
+                    if (some == has) data.choices.push_back(std::move(one));
+                }
+            }
             data.text = say("Your best work now") + ": " + (best > 0 ? qualityTitle(best) : say("plain"));
         };
         interface_->open(std::move(menu));
@@ -1375,7 +1461,7 @@ private:
                  [this](const std::string& item) { return std::to_string(std::lround(tools_->worn(item) * 100)) + "% " + say("worn") + "   " + say("Needs") + ": 1 " + itemTitle(materials_.at(headOf(*thing(item)).materials.front()).item); }, [this](const std::string& item) { mend(item); });
     }
     void showHoning() {
-        showList(say("Hone what you have used a lot"), say("You carry nothing that is made of parts"), bases(), [](const std::string&) { return true; }, [this](const std::string& item) {
+        showList(say("Hone what you have used a lot"), say("You carry nothing that is made of parts"), bases(), [this](const std::string& item) { return wears(*thing(item)); }, [this](const std::string& item) {
             const auto made = thing(item);
             if (honesOf(*made) >= assembling_->hones) return say("It cannot get any better");
             const auto uses = uses_.find(item);
@@ -1401,7 +1487,7 @@ private:
             for (const auto& item : gameplay_->carriedOf(base)) all += gameplay_->count(item);
             return std::to_string(all);
         });
-        commands_->add({"assembling", "assembling <station>: opens the menu for tools and weapons made of parts, with what can be done there. Without a name it has everything", [this](const std::string& rest, const Doer&) { showAll(rest); }, [this](const std::string& rest) {
+        commands_->add({"assembling", "assembling <station>: opens the menu for things made of parts, with what can be done there. Without a name it has everything", [this](const std::string& rest, const Doer&) { showAll(rest); }, [this](const std::string& rest) {
             if (!assembling_) throw CommandError("This game has no [assembling]");
             if (!rest.empty() && !stations_->kinds().contains(rest)) throw CommandError("There is no [station " + rest + "]");
         }});

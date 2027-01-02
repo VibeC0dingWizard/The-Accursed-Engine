@@ -69,6 +69,7 @@ struct VehicleKind {
     std::vector<Vec3> seats;  // of feet, from the middle of its underside. The front is at -z
     std::vector<Fuel> fuel;
     double wild = 0;          // how often it throws off a rider, from 0 to 1, before it is tame
+    std::string faster;       // the value with percent that an animal is faster with this rider
     std::string clip = "sit", whenOn, whenTamed, whenThrown;
     std::string file;
     int line = 0;
@@ -81,6 +82,7 @@ struct HelmKind {
     std::vector<Fuel> fuel;
     std::string whenOn, tooHeavy;
 };
+constexpr double mostFaster = 3;   // times the speed of an animal, whatever its rider can do
 constexpr double turnSteps = 3;    // degrees, so that not every move of the mouse is sent to others
 constexpr double turnsToLook = 2; // times as fast as its 'turns' when an animal goes where its rider looks
 
@@ -234,6 +236,9 @@ public:
             made.jump = within("jump", made.jump, 0, 30);
             made.wide = within("wide", 0, 0, 10);
             made.wild = within("throws off", 0, 0, 0.95);
+            made.faster = fields.text("faster", "");
+            if (!made.faster.empty() && made.moves != Moves::walks) wrong("'faster' is for animals");
+            if (!made.faster.empty() && !gameplay_->values().contains(made.faster)) wrong("There is no [value " + made.faster + "]");
             made.clip = fields.text("rider", made.moves == Moves::walks ? "ride" : "sit");
             made.whenOn = fields.text("when on", "");
             made.whenTamed = fields.text("when tamed", "");
@@ -831,6 +836,7 @@ private:
             now.along = std::min(std::hypot(now.along, now.across), 1.0) * (back ? -1 : 1);
             now.across = 0;
         }
+        if (!one.kind->faster.empty()) now.along *= std::clamp(1 + gameplay_->value(one.kind->faster) / 100, 0.1, mostFaster);
         if (guest()) {
             // Again now and then, because the host lets go of the ones it does not hear.
             if (!(now == said_) || ++saidAgain_ > 30) {
@@ -1093,8 +1099,8 @@ private:
             std::istringstream words(rest);
             std::string along, across, rise, toward;
             words >> along >> across >> rise >> toward;
-            const auto part = [](const std::string& text) { return std::clamp(numberIn(text).value_or(0), -1.0, 1.0); };
-            one->second.controls = {part(along), part(across), part(rise), numberIn(toward)};
+            const auto part = [](const std::string& text, double most = 1) { return std::clamp(numberIn(text).value_or(0), -most, most); };
+            one->second.controls = {part(along, one->second.kind->faster.empty() ? 1 : mostFaster), part(across), part(rise), numberIn(toward)};
             if (auto& way = one->second.controls.toward) way = std::remainder(std::clamp(*way, -360.0, 360.0), 360);
         } else if (what == "fuel") {
             for (const auto& fuel : one->second.kind->fuel) {

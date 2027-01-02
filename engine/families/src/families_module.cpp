@@ -165,7 +165,11 @@ public:
         made.bed = first->home;
         std::vector<std::string> faces{first->looks};
         if (const auto second = isPlayer(other) ? std::nullopt : people_->person(other)) faces.push_back(second->looks);
-        else if (other == me()) faces.push_back(looks_->chosen());
+        else if (other == me()) {
+            // A player has a race when the game lets them choose one.
+            const std::string race = commands_->read("race", {}).value_or("");
+            faces.push_back(looks_->chosen() + (race.empty() ? "" : ";race=" + race));
+        }
         made.looks = mixed(made.looks, faces);
         const std::string id = add(villageOf(parent), std::move(made));
         if (first->moved) people_->setHome(id, first->home);
@@ -561,6 +565,7 @@ private:
         auto made = read(own);
         auto looks = files_.families.inherits;
         looks.push_back("race"); // see Person::looks
+        looks.push_back("kin");
         for (const auto& look : looks) {
             const auto from = read(faces[std::uniform_int_distribution<std::size_t>(0, faces.size() - 1)(random_)]);
             if (const auto found = from.find(look); found != from.end()) made[look] = found->second;

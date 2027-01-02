@@ -167,6 +167,19 @@ int main() {
         CHECK(now - playing.life("rat") >= 12 && playing.magic().flying() == 0);
     });
 
+    test("spells can be critical, and go through what a creature resists", [&] {
+        TestFolder game;
+        std::string more = usual;
+        more.replace(more.find("[magic]\n"), 8, "[value sharp]\n[value keen]\n[value through]\n[magic]\ncritical chance = sharp\ncritical damage = keen\npierces = through\n");
+        game.write("game.txt", more).write("models/npc/a.txt", smallModel).write("scenes/a.txt", field);
+        Casting playing(game.folder);
+        playing.say("cast chain");
+        CHECK(playing.life("rat") == 90 && playing.life("cat") == 85 && playing.life("owl") == 95);
+        playing.say("add 50 through; cast chain");
+        CHECK(playing.life("rat") == 80 && playing.life("cat") == 70 && playing.life("owl") == 87.5);
+        playing.say("add 100 through; add 100 sharp; add 100 keen; cast chain"); // no more than all of it
+        CHECK(playing.life("rat") == 60 && playing.life("cat") == 40 && playing.life("owl") == 67.5);
+    });
     test("spells on the player heal, change their pace and bring them somewhere", [&] {
         TestFolder game;
         game.write("game.txt", usual).write("models/npc/a.txt", smallModel).write("scenes/a.txt", field);
@@ -220,6 +233,8 @@ int main() {
         Casting playing(game.folder);
         auto& interface_ = playing.kernel.get<Interface>();
         CHECK(!playing.magic().knows("chain") && playing.magic().known().size() == 2);
+        playing.say("learn chain; forget spell chain");
+        CHECK(!playing.magic().knows("chain") && playing.magic().ready() != "chain");
         playing.say("learn chain; learn more");
         CHECK(playing.magic().knows("chain") && playing.magic().ready() == "chain" && playing.value("knows more") == "yes");
         CHECK(!playing.magic().make("Zap", {"fast"}) && !playing.magic().make("Zap", {"heat"}) && !playing.magic().make("chain", {"fast", "heat"}));

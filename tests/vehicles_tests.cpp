@@ -425,6 +425,20 @@ int main() {
         CHECK(thrown);
     });
 
+    test("a value of its rider makes an animal faster", [] {
+        std::string fast = scene;
+        const auto ride = [&](const std::string& commands) {
+            Trip trip("[value reins]\n[vehicle pony]\nmoves = animal\nspeed = 4\nfaster = reins\n", fast + "[object pony]\nmodel = beast\ncontrols = npc\nstarts = no\nwhen used = ride\n");
+            if (!commands.empty()) CHECK(trip.playing->say(commands));
+            trip.on("pony", {2, 0.75, 0});
+            trip.hold("w", 1);
+            const double from = trip.playing->at("pony").z;
+            trip.hold("w", 1);
+            return std::abs(trip.playing->at("pony").z - from);
+        };
+        const double usual = ride(""), faster = ride("add 100 reins");
+        CHECK(usual > 3 && usual < 5 && faster > usual * 1.7 && faster < usual * 2.3);
+    });
     test("an animal goes where its rider looks, and other vehicles are seen from behind", [] {
         const auto way = [](const Vec3& from, const Vec3& to) { return std::atan2(-(to.x - from.x), -(to.z - from.z)) * 180 / std::numbers::pi; };
         const auto near = [](double a, double b) { return std::abs(std::remainder(a - b, 360)) < 25; };

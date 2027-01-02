@@ -308,9 +308,10 @@ public:
             if (store == stores_.end()) continue;
             for (const auto& one : split(line, ';')) {
                 const auto parts = split(one, ' ', 4);
-                const auto x = numberIn(parts.front()), z = parts.size() > 1 ? numberIn(parts[1]) : std::nullopt, wide = parts.size() > 2 ? numberIn(parts[2]) : std::nullopt;
-                if (!x || !z || !wide || parts.size() < 4 || std::abs(*x) > 1e6 || std::abs(*z) > 1e6 || *wide < 1 || *wide > 9) continue;
-                store->second.fields.push_back({static_cast<int>(*x), static_cast<int>(*z), static_cast<int>(*wide), parts[3]});
+                const auto number = [&](std::size_t at) { return at < parts.size() ? numberIn(parts[at]).value_or(NAN) : NAN; };
+                const double x = number(0), z = number(1), wide = number(2);
+                if (parts.size() < 4 || !(std::abs(x) <= 1e6 && std::abs(z) <= 1e6 && wide >= 1 && wide <= 9)) continue;
+                store->second.fields.push_back({static_cast<int>(x), static_cast<int>(z), static_cast<int>(wide), parts[3]});
             }
         }
     }

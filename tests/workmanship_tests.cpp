@@ -27,8 +27,11 @@ const std::string rules =
 const std::string scene = "environment = 2D\n[object hero]\ncontrols = player\n[object enemy]\nposition = 1.5, 0\nsize = 1, 1\nbody = still\nwhen hit = add -damage life to this; weapon enchantments\n[object floor]\nposition = 0, -1\nsize = 60, 1\nbody = still\n";
 
 struct Game {
-    explicit Game(const std::string& more = "") {
-        files.write("game.txt", rules + more).write("scenes/one.txt", scene);
+    explicit Game(const std::string& more = "", const std::string& enchanting = "") {
+        std::string all = rules + more;
+        const std::string before = "when unmade = add 1 done\n";
+        all.insert(all.find(before) + before.size(), enchanting);
+        files.write("game.txt", all).write("scenes/one.txt", scene);
         game = std::make_unique<Playing>(files.folder);
         game->run(0.5);
     }
@@ -156,6 +159,21 @@ int main() {
         game->say("set craft to 60");
         game->say("give 1 iron");
         CHECK(game.works().improve("sword~0~flames:20~x10") == "sword~4~flames:20~x10" && game->value("charge of main hand") == "3" && game->value("worn main hand") == "Sword of flames (Great +1)");
+    });
+    test("taking something apart can do less when it has nothing new to teach", [] {
+        Game game;
+        game->say("give 2 sword~0~flames:4");
+        game.works().unmake("sword~0~flames:4");
+        game.works().unmake("sword~0~flames:4");
+        CHECK(game.value("done") == 2); // the same again when the files say nothing else
+        Game other("[value small]\n", "when unmade known = add 1 small\n");
+        other->say("give 2 sword~0~flames:4");
+        other->say("give 1 sword~0~flames:4~luck:2");
+        other.works().unmake("sword~0~flames:4");
+        CHECK(other.value("done") == 1 && other.value("small") == 0);
+        other.works().unmake("sword~0~flames:4");
+        other.works().unmake("sword~0~flames:4~luck:2"); // luck is known from the start
+        CHECK(other.value("done") == 1 && other.value("small") == 2);
     });
     test("two on one thing, and saved games", [] {
         Game game;
