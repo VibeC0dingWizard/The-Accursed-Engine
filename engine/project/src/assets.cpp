@@ -45,24 +45,45 @@ public:
     std::map<std::string, Assets::Importer<Asset>> importers;
 
     std::shared_ptr<const Asset> get(const fs::path& file, const std::string& name) {
-        const Times now{timeOf(file), timeOf(fs::path(file).replace_extension(".png"))}; // a model's skins are in a picture next to it
+        const Stamp now = stampOf(file);
+        const Stamp skin = stampOf(fs::path(file).replace_extension(".png")); // a model's skins are in a picture next to it
         auto& known = known_[file];
-        if (known.asset && known.times == now) return known.asset;
+        if (known.asset && same(known.file, now) && same(known.skin, skin)) return known.asset;
         known.asset = std::make_shared<const Asset>(importers.at(lowercase(toText(file.extension())))(file, name));
-        known.times = now;
+        known.file = now;
+        known.skin = skin;
         return known.asset;
     }
 
 private:
-    using Times = std::pair<fs::file_time_type, fs::file_time_type>;
-    static fs::file_time_type timeOf(const fs::path& file) {
+    struct Stamp {
+        fs::file_time_type time{};
+        std::uintmax_t size = 0;
+        std::uint64_t hash = 0;
+    };
+    static Stamp stampOf(const fs::path& file) {
+        Stamp stamp;
         std::error_code none;
-        const auto time = fs::last_write_time(file, none);
-        return none ? fs::file_time_type::min() : time;
+        stamp.time = fs::last_write_time(file, none);
+        if (none) {
+            stamp.time = fs::file_time_type::min();
+            return stamp;
+        }
+        stamp.size = fs::file_size(file, none);
+        if (none) stamp.size = 0;
+        if (stamp.time + lately >= fs::file_time_type::clock::now()) stamp.hash = hashOf(file);
+        return stamp;
+    }
+    static bool same(const Stamp& known, const Stamp& now) {
+        if (known.time != now.time || known.size != now.size) return false;
+        // A lately written file can keep the same time, so its hash decides.
+        if (now.time + lately >= fs::file_time_type::clock::now()) return known.hash == now.hash;
+        return true;
     }
     struct Known {
         std::shared_ptr<const Asset> asset;
-        Times times;
+        Stamp file;
+        Stamp skin;
     };
     std::map<fs::path, Known> known_;
 };

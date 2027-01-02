@@ -69,6 +69,15 @@ int main() {
         CHECK(gem->parts.size() == 1 && assets->model("item/gem") == gem);
         game.write("models/item/gem.txt", "[part a]\n[part b]\n[part c]\n");
         CHECK(assets->model("item/gem")->parts.size() == 3);
+        // The same size and the same time, but other parts. A lately written file is hashed.
+        const auto before = assets->model("item/gem");
+        const auto gemFile = game.folder / "models/item/gem.txt";
+        const auto gemWhen = fs::last_write_time(gemFile);
+        game.write("models/item/gem.txt", "[part d]\n[part e]\n[part f]\n");
+        fs::last_write_time(gemFile, gemWhen);
+        CHECK(fs::file_size(gemFile) == std::string("[part a]\n[part b]\n[part c]\n").size());
+        const auto after = assets->model("item/gem");
+        CHECK(after != before && after->parts.front().name == "d");
         assets->setFolders({game.folder, pack.folder});
         CHECK(assets->model("item/gem")->parts.size() == 2 && assets->model("item/key")->parts.size() == 1);
         CHECK((assets->list("scenes", {".txt"}) == std::vector<std::string>{"scenes/a.txt", "scenes/b.txt"}));
